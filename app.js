@@ -1,0 +1,198 @@
+'use strict';
+const $=i=>document.getElementById(i),HR=36e5,rad=Math.PI/180;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+// ---------- geometry and sun ----------
+const mi=(a,b,c,d)=>Math.hypot((d-b)*Math.cos((a+c)/2*rad),c-a)*69.05;
+const brg=(a,b,c,d)=>(Math.atan2(Math.sin((d-b)*rad)*Math.cos(c*rad),Math.cos(a*rad)*Math.sin(c*rad)-Math.sin(a*rad)*Math.cos(c*rad)*Math.cos((d-b)*rad))/rad+360)%360;
+const dest=(a,o,b,m)=>[a+m*Math.cos(b*rad)/69.05,o+m*Math.sin(b*rad)/(69.05*Math.cos(a*rad))];
+const card=b=>['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'][Math.round(b/22.5)%16];
+const sun=(t,a,o)=>{const d=t/864e5-10957.5,g=(357.529+.98560028*d)*rad,q=280.459+.98564736*d,L=(q+1.915*Math.sin(g)+.02*Math.sin(2*g))*rad,e=23.439*rad,ra=Math.atan2(Math.cos(e)*Math.sin(L),Math.cos(L)),de=Math.asin(Math.sin(e)*Math.sin(L)),H=((18.697374558+24.06570982441908*d)*15+o)*rad-ra,h=Math.asin(Math.sin(a*rad)*Math.sin(de)+Math.cos(a*rad)*Math.cos(de)*Math.cos(H)),az=Math.atan2(-Math.sin(H),Math.tan(de)*Math.cos(a*rad)-Math.sin(a*rad)*Math.cos(H));return{h:h/rad,az:(az/rad+360)%360}};
+const inRing=(a,o,p)=>{let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++)if((p[i][0]>a)!==(p[j][0]>a)&&o<(p[j][1]-p[i][1])*(a-p[i][0])/(p[j][0]-p[i][0])+p[i][1])c=!c;return c};
+const inPoly=(a,o,rings)=>rings.reduce((c,r)=>c!==inRing(a,o,r),false); // even-odd, so holes work
+// ---------- state ----------
+let view='set',me=null,place=null,tz=Intl.DateTimeFormat().resolvedOptions().timeZone,wx=null,wxErr='',ix=0,kp=null,tfr=null,tfrErr=false,saved=null,wxToken=0;
+const fmt=(t,o)=>new Intl.DateTimeFormat('en-US',{timeZone:tz,...o}).format(t),tm=t=>fmt(t,{hour:'numeric',minute:'2-digit'}),hh=t=>fmt(t,{hour:'numeric'}),dayKey=t=>fmt(t,{year:'numeric',month:'2-digit',day:'2-digit'});
+// ---------- FAA data, loaded in 1-degree blocks ----------
+const FAA='https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services/';
+async function faa(layer,params){
+  const u=FAA+layer+'/FeatureServer/0/query?'+new URLSearchParams({where:'1=1',outSR:'4326',f:'json',...params});
+  for(let i=0;;i++){let j;try{const r=await fetch(u);j=await r.json()}catch(e){j={error:{message:String(e)}}}
+    if(!j.error)return j;if(i>=11||(j.error.code&&j.error.code!==429&&j.error.code<500))throw new Error(j.error.message);await wait(4000+Math.random()*8000)} // the FAA service often says "too many requests"
+}
+async function all(layer,p){let out=[],off=0;for(;;){const j=await faa(layer,{...p,resultOffset:off});out=out.concat(j.features);if(!j.exceededTransferLimit||!j.features.length)return out;off+=j.features.length}}
+const blocks=new Map(),cells=new Map(),AGE=24*HR;
+const rings=g=>(g?.rings||[]).map(r=>r.map(([x,y])=>[+y.toFixed(5),+x.toFixed(5)]));
+const bk=(a,o)=>Math.floor(a)+','+Math.floor(o);
+async function loadBlock(k){
+  if(blocks.has(k)&&blocks.get(k).state!=='error')return;const b={state:'loading'};blocks.set(k,b);status();
+  const c=store.get('faa:'+k);if(c&&Date.now()-c.at<AGE){b.data=c;b.state='ok';redraw();status();draw();return}
+  const[la,lo]=k.split(',').map(Number),env={geometry:[lo,la,lo+1,la+1].join(),geometryType:'esriGeometryEnvelope',inSR:'4326'};
+  try{
+    const grid=await all('FAA_UAS_FacilityMap_Data',{where:`LATITUDE>=${la} AND LATITUDE<${la+1} AND LONGITUDE>=${lo} AND LONGITUDE<${lo+1}`,outFields:'LATITUDE,LONGITUDE,CEILING',returnGeometry:'false',resultType:'standard',orderByFields:'OBJECTID'});
+    const sec=await all('DoD_Mar_13',{...env,outFields:'Base,Facility',maxAllowableOffset:'0.0001'});
+    const part=await all('Part_Time_National_Security_UAS_Flight_Restrictions',{...env,outFields:'*',maxAllowableOffset:'0.0001'});
+    const cls=await all('Class_Airspace',{...env,where:"LOWER_VAL=0 AND CLASS IN ('B','C','D','E')",outFields:'NAME,CLASS',maxAllowableOffset:'0.0005'});
+    const std=await all('Stadiums',{...env,geometry:[lo-.1,la-.1,lo+1.1,la+1.1].join(),outFields:'NAME'});
+    const fld=await all('Recreational_Flyer_Fixed_Sites',{...env,outFields:'SITE_NAME,LATITUDE,LONGITUDE,CEILING',returnGeometry:'false'});
+    b.data={at:Date.now(),
+      cells:grid.map(f=>[Math.floor(f.attributes.LATITUDE*120),Math.floor(f.attributes.LONGITUDE*120),f.attributes.CEILING]),
+      security:sec.map(f=>({n:f.attributes.Base||f.attributes.Facility||'Security site',p:rings(f.geometry)})).concat(part.map(f=>({n:(f.attributes.Base||f.attributes.Facility||'Security site')+' (part-time)',p:rings(f.geometry)}))),
+      classes:cls.map(f=>({n:f.attributes.NAME,k:f.attributes.CLASS,p:rings(f.geometry)})),
+      stadiums:std.map(f=>[f.attributes.NAME,f.geometry.y,f.geometry.x]),
+      fields:fld.map(f=>[f.attributes.SITE_NAME,f.attributes.LATITUDE,f.attributes.LONGITUDE,f.attributes.CEILING])};
+    b.state='ok';
+    if(!store.set('faa:'+k,b.data)){Object.keys(localStorage).filter(x=>x.startsWith('faa:')).forEach(x=>localStorage.removeItem(x));store.set('faa:'+k,b.data)}
+    redraw();
+  }catch(e){b.state='error';b.at=Date.now()}
+  status();draw();
+}
+// The bundled San Antonio copy shows at once and steps aside when the live block arrives.
+const useSaved=()=>!!saved&&blocks.get('29,-99')?.state!=='ok';
+const live=(a,o)=>blocks.get(bk(a,o))?.state==='ok';
+const known=(a,o)=>live(a,o)||(useSaved()&&a>=saved.bbox[0]&&o>=saved.bbox[1]&&a<=saved.bbox[2]&&o<=saved.bbox[3]);
+const sets=()=>[...[...blocks.values()].filter(b=>b.state==='ok').map(b=>b.data),...(useSaved()?[saved]:[])];
+const ceil=(a,o)=>cells.get(Math.floor(a*120)+','+Math.floor(o*120));
+const secAt=(a,o)=>{for(const d of sets())for(const s of d.security)if(inPoly(a,o,s.p))return s.n;return''};
+const clsAt=(a,o)=>{for(const d of sets())for(const s of d.classes)if(inPoly(a,o,s.p))return s;return null};
+const stdAt=(a,o)=>{for(const d of sets())for(const s of d.stadiums)if(mi(a,o,s[1],s[2])<3.452)return s[0];return''};
+const tfrAt=(a,o)=>(tfr||[]).find(t=>inPoly(a,o,t.p));
+// One answer about a point, used by the tap popup, the card and the list.
+function air(a,o){
+  const t=tfrAt(a,o),s=secAt(a,o),c=ceil(a,o),k=clsAt(a,o);
+  if(t)return{c:'no',s:"Don't fly",t:'Temporary restriction here: '+t.n+'. Read the FAA notice before flying.'};
+  if(s)return{c:'no',s:"Don't fly",t:'Security restriction: '+s+". Surface to 400 ft. LAANC can't approve it."};
+  if(c===0)return{c:'no',s:"Don't fly",t:"0 ft zone. LAANC won't approve any altitude here."};
+  const nt=tfr&&!tfrErr?'':" Temporary restrictions haven't been checked.";
+  if(!known(a,o))return{c:'wait',s:'Not checked',t:"FAA data hasn't loaded for this spot. Check your LAANC app instead."};
+  if(c>0)return{c:'wait',s:'Approval, '+c+' ft',t:'Controlled airspace. Get LAANC approval first. The limit is '+c+' ft.'+nt};
+  if(k)return{c:'wait',s:'Approval',t:'Controlled airspace with no published limit in this square. Check your LAANC app.'+nt};
+  return{c:'go',s:'400 ft',t:'No FAA approval needed. Stay at or below 400 ft.'+nt};
+}
+// ---------- map ----------
+const map=L.map('map',{zoomControl:true,maxZoom:16,minZoom:4}).setView(store.get('at',[29.47,-98.47]),store.get('z',10));
+map.attributionControl.setPrefix('');
+L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:16,maxZoom:16,attribution:'USGS · FAA · NWS'}).addTo(map);
+const cv=L.canvas({padding:.3}),G=['Altitude limits','Security restrictions','Temporary restrictions','Controlled airspace','Stadiums','Club fields','Radar'].map(n=>({n,g:L.layerGroup()}));
+const off=store.get('off',['Radar']);G.forEach(x=>{if(!off.includes(x.n)&&x.n!=='Radar')x.g.addTo(map)});
+const[gAlt,gSec,gTfr,gCls,gStd,gFld]=G.map(x=>x.g),lbls=L.layerGroup().addTo(gAlt);
+const col=c=>c===0?'#cf2e25':c<200?'#f08a24':c<400?'#f2c230':'#3b8fd0',drawn=new Map();
+const ic=(c,h,s)=>L.divIcon({className:'',html:`<div class="${c}">${h}</div>`,iconSize:[s,s],iconAnchor:c.startsWith('pin')?[s/2,s+6]:[s/2,s/2]});
+function drawBlock({data:d}){
+  for(const[r,c,v]of d.cells){const k=r+','+c,old=cells.get(k);if(old!==undefined&&old<=v)continue;cells.set(k,v);if(drawn.has(k))gAlt.removeLayer(drawn.get(k));
+    const q=L.rectangle([[r/120,c/120],[(r+1)/120,(c+1)/120]],{renderer:cv,color:'#1f6fb5',weight:.6,opacity:.45,fillColor:col(v),fillOpacity:.38,interactive:false});drawn.set(k,q);gAlt.addLayer(q)}
+  d.security.forEach(s=>L.polygon(s.p,{renderer:cv,color:'#b0124f',weight:3,fillColor:'#b0124f',fillOpacity:.35,interactive:false}).addTo(gSec));
+  d.classes.forEach(s=>L.polygon(s.p,{renderer:cv,color:'#1f6fb5',weight:3,fill:false,interactive:false}).addTo(gCls));
+  d.stadiums.forEach(s=>L.circle([s[1],s[2]],{renderer:cv,radius:5556,color:'#6b2fa0',weight:3,dashArray:'8 7',fill:false,interactive:false}).addTo(gStd));
+  d.fields.forEach(s=>L.marker([s[1],s[2]],{icon:ic('rc','RC',26),alt:'Club field: '+s[0]}).bindPopup(`<b>${esc(s[0])}</b><p>Model aircraft club field. FAA-listed ceiling for the site: ${+s[3]} ft. Ask the club about guests, drones and limits first.</p><p><a href="https://www.modelaircraft.org/club-finder">Find the club</a></p>`).addTo(gFld));
+  relabel();
+}
+function redraw(){cells.clear();drawn.clear();[gAlt,gSec,gCls,gStd,gFld].forEach(g=>g.clearLayers());gAlt.addLayer(lbls);sets().forEach(d=>drawBlock({data:d}))}
+function relabel(){lbls.clearLayers();if(map.getZoom()<13)return;const b=map.getBounds();for(let r=Math.floor(b.getSouth()*120);r<=b.getNorth()*120;r++)for(let c=Math.floor(b.getWest()*120);c<=b.getEast()*120;c++){const v=cells.get(r+','+c);if(v!==undefined)L.marker([(r+.5)/120,(c+.5)/120],{icon:L.divIcon({className:'cl',html:v+"'"}),interactive:false,keyboard:false,zIndexOffset:-1000}).addTo(lbls)}}
+function loadView(){const b=map.getBounds(),c=map.getCenter();store.set('at',[c.lat,c.lng]);store.set('z',map.getZoom());relabel();if(map.getZoom()<9)return status();
+  const ks=[];for(let a=Math.floor(b.getSouth());a<=b.getNorth();a++)for(let o=Math.floor(b.getWest());o<=b.getEast();o++)ks.push(a+','+o);
+  ks.sort((x,y)=>{const d=k=>{const[a,o]=k.split(',').map(Number);return Math.hypot(a+.5-c.lat,o+.5-c.lng)};return d(x)-d(y)});queue(ks.slice(0,6))}
+let q=[],busy=false;async function queue(ks){q=ks;if(busy)return;busy=true;while(q.length)await loadBlock(q.shift());busy=false}
+let mt;map.on('moveend',()=>{clearTimeout(mt);mt=setTimeout(loadView,350)});
+map.on('click',e=>{const{lat:a,lng:o}=e.latlng,r=air(a,o),k=clsAt(a,o),d=stdAt(a,o),el=document.createElement('div');
+  el.innerHTML=`<b class="${r.c==='no'?'bad':''}">${esc(r.s==='400 ft'?'No FAA approval needed':r.s)}</b><p>${esc(r.t)}</p>${k?`<p>${esc(k.n)}, Class ${esc(k.k)}</p>`:''}${d?`<p>Inside the ${esc(d)} ring. Closed around NFL, major league baseball and major college football games.</p>`:''}<p>You still need the landowner's okay to launch.</p>`;
+  const b=document.createElement('button');b.textContent='Plan a shot from here';b.onclick=()=>{map.closePopup();choose({n:'Your chosen point',a,o,own:'Find out who owns the land and ask before launching.'})};el.append(b);
+  L.popup({maxWidth:270}).setLatLng(e.latlng).setContent(el).openOn(map)});
+$('lay').innerHTML=G.map((x,i)=>`<button data-l="${i}" aria-pressed="${x.n!=='Radar'&&!off.includes(x.n)}">${x.n}</button>`).join('');
+$('lay').onclick=e=>{const b=e.target.closest('button');if(!b)return;const x=G[b.dataset.l],on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on);if(x.n==='Radar')radar(on);else on?x.g.addTo(map):x.g.remove();store.set('off',G.filter((y,i)=>$('lay').children[i].getAttribute('aria-pressed')!=='true').map(y=>y.n))};
+// Radar: last 50 minutes, looping.
+let rl=[],rt;function radar(on){clearInterval(rt);rl.forEach(l=>l.remove());rl=[];$('rad').style.display=on?'block':'none';if(!on)return;
+  const ago=[50,40,30,20,10,0];rl=ago.map(m=>L.tileLayer(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913${m?'-m'+m+'m':''}/{z}/{x}/{y}.png?${Math.floor(Date.now()/3e5)}`,{opacity:0,maxZoom:16,maxNativeZoom:10,zIndex:5}).addTo(map));
+  let i=5;const show=()=>{rl.forEach((l,j)=>l.setOpacity(j===i?.65:0));$('rad').textContent=ago[i]?'Radar, '+ago[i]+' min ago':'Radar, latest';i=(i+1)%6};show();rt=setInterval(show,900)}
+// ---------- temporary flight restrictions ----------
+async function loadTfr(){try{const r=await fetch('https://tfr.faa.gov/geoserver/TFR/ows?'+new URLSearchParams({service:'WFS',version:'1.1.0',request:'GetFeature',typeName:'TFR:V_TFR_LOC',maxFeatures:'300',outputFormat:'application/json',srsname:'EPSG:4326'}));if(!r.ok)throw 0;const j=await r.json();
+  const fix=([x,y])=>Math.abs(x)<=90&&Math.abs(y)>90?[x,y]:[y,x];
+  tfr=j.features.filter(f=>f.geometry).flatMap(f=>(f.geometry.type==='MultiPolygon'?f.geometry.coordinates:[f.geometry.coordinates]).map(p=>({n:f.properties.TITLE,k:f.properties.LEGAL,id:String(f.properties.NOTAM_KEY||'').split('-')[0],p:p.map(r=>r.map(fix))})));tfrErr=false;tfr.at=Date.now();gTfr.clearLayers();
+  tfr.forEach(t=>L.polygon(t.p,{renderer:cv,color:'#e00000',weight:3,dashArray:'6 5',fillColor:'#f00',fillOpacity:.18,interactive:false}).addTo(gTfr))}catch{tfrErr=true}status();draw()}
+// ---------- weather ----------
+async function getJson(u){for(let i=0;;i++){try{const r=await fetch(u,{headers:{Accept:'application/geo+json'}});if(r.ok)return await r.json();if(r.status===404||i>=3)throw new Error(r.status)}catch(e){if(i>=3||e.message==='404')throw e}await wait(1200*(i+1))}}
+function hours(p,conv){const m=new Map();for(const v of p?.values||[]){const[s,d]=v.validTime.split('/'),x=/P(?:(\d+)D)?(?:T(?:(\d+)H)?)?/.exec(d)||[],n=(+x[1]||0)*24+(+x[2]||0)||1,t=Math.floor(Date.parse(s)/HR);for(let i=0;i<n;i++)m.set(t+i,v.value==null?null:conv(v.value,p.uom||''))}return m}
+const mph=(v,u)=>Math.round(/km_h/.test(u)?v*.621371:/m_s/.test(u)?v*2.23694:/kn/.test(u)?v*1.15078:v);
+async function loadWx(keep){const p=place,tk=++wxToken;wx=null;wxErr='';draw();
+  try{const pt=(await getJson(`https://api.weather.gov/points/${p.a.toFixed(4)},${p.o.toFixed(4)}`)).properties,g=(await getJson(pt.forecastGridData)).properties;if(tk!==wxToken)return;
+    tz=pt.timeZone||tz;const id=(v)=>Math.round(v),W=hours(g.windSpeed,mph),Gu=hours(g.windGust,mph),D=hours(g.windDirection,id),S=hours(g.skyCover,id),P=hours(g.probabilityOfPrecipitation,id),V=hours(g.visibility,v=>v/1609.34),T=hours(g.temperature,(v,u)=>Math.round(/degC/.test(u)?v*1.8+32:v));
+    const h0=Math.floor(Date.now()/HR),h=[];for(let t=h0;W.has(t)&&h.length<156;t++)h.push({t:t*HR,w:W.get(t),g:Gu.get(t),d:D.get(t),s:S.get(t),p:P.get(t),v:V.get(t),c:T.get(t)});
+    if(!h.length)throw new Error('empty');wx={h,up:Date.parse(g.updateTime)};if(keep){const i=h.findIndex(x=>x.t===keep);ix=i<0?0:i}else snap()}
+  catch(e){if(tk!==wxToken)return;wxErr=e.message==='404'?'The National Weather Service only covers the US.':"Couldn't load the forecast. Check your signal and tap a day or spot to retry."}
+  draw()}
+async function loadKp(){try{kp=(await(await fetch('https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json')).json()).map(x=>Array.isArray(x)?[Date.parse(x[0].replace(' ','T')+'Z'),+x[1]]:[Date.parse(x.time_tag+'Z'),+x.kp]).filter(x=>x[0]&&!isNaN(x[1]))}catch{kp=null}draw()}
+const kpAt=t=>{const x=kp?.filter(k=>k[0]<=t&&t<k[0]+3*HR).pop();return x?x[1]:null};
+function verdict(x){const k=kpAt(x.t),no=[],w=[],g=x.g||0;if(x.w>20)no.push('wind');else if(x.w>15)w.push('wind');if(g>27)no.push('gusts');else if(g>20)w.push('gusts');if(x.p>=50)no.push('rain');if(x.v!=null&&x.v<3)no.push('low visibility');if(k>=5)w.push('GPS interference (Kp '+k.toFixed(1)+')');
+  return no.length?['no','No-go','Because of '+no.concat(w).join(', ')+'.']:w.length?['wait','Wait','Because of '+w.join(', ')+'.']:['go','Go on weather','']}
+// ---------- sunrise and sunset ----------
+function events(kind){const out=[],a=place.a,o=place.o,s=Math.floor(Date.now()/HR)*HR-24*HR;let p=sun(s,a,o).h+.833;for(let t=s+HR;t<s+200*HR;t+=HR){const h=sun(t,a,o).h+.833;if(kind==='rise'?p<0&&h>=0:p>=0&&h<0){let lo=t-HR,hi=t;for(let i=0;i<22;i++){const m=(lo+hi)/2;(sun(m,a,o).h<-.833)===(kind==='rise')?lo=m:hi=m}out.push(lo)}p=h}return out}
+const kind=()=>view==='rise'?'rise':'set';
+const evOn=t=>events(kind()).find(e=>dayKey(e)===dayKey(t));
+function snap(){if(!wx)return;const e=events(kind()).find(x=>x>=Date.now());const i=wx.h.findIndex(x=>x.t<=e&&e<x.t+HR);ix=Math.max(0,i)}
+// ---------- drawing ----------
+const origin=()=>me||[29.4246,-98.4951],near=()=>SPOTS.filter(s=>mi(...origin(),s.a,s.o)<80);
+const score=s=>(air(s.a,s.o).c==='no'?-100:0)+s[view]-(ceil(s.a,s.o)>=0?(ceil(s.a,s.o)<300?12:4):0)-mi(...origin(),s.a,s.o)*.4;
+const ranked=()=>near().sort((x,y)=>score(y)-score(x));
+const pins=L.layerGroup().addTo(map),rays=L.layerGroup().addTo(map);let mm;
+NOLAUNCH.forEach(b=>L.marker([b[1],b[2]],{icon:ic('ban','',22),alt:'No launch: '+b[0]}).bindPopup("<b>Don't launch here</b><p>"+esc(b[0])+'</p>').addTo(map));
+function choose(p,move=true){place=p;stopTurn();if(move)map.setView([p.a,p.o],Math.max(map.getZoom(),11));loadWx(wx?.h[ix]?.t)}
+function draw(){if(!place)return;const r=ranked(),x=wx?.h[ix];
+  document.querySelectorAll('#views button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===view));
+  pins.clearLayers();r.forEach((s,i)=>L.marker([s.a,s.o],{icon:ic('pin'+(s===place?' on':''),`<b>${i+1}</b>`,s===place?40:32),alt:s.n,zIndexOffset:s===place?1000:0}).on('click',()=>choose(s,false)).addTo(pins));
+  if(!r.includes(place)&&place.n!=='My location')L.marker([place.a,place.o],{icon:ic('pin on','<b>•</b>',40),alt:place.n}).addTo(pins);
+  if(me){mm?mm.setLatLng(me):mm=L.marker(me,{icon:ic('me','',20),alt:'You',zIndexOffset:500}).addTo(map)}
+  const t=x?x.t:Date.now(),ev=evOn(t),a=air(place.a,place.o);
+  if(x){const[c,s,y]=verdict(x);$('when').textContent=fmt(t,{weekday:'short',month:'short',day:'numeric'})+', '+hh(t);$('verdict').textContent=s;$('verdict').className=c;$('why').textContent=y;
+    $('t').max=wx.h.length-1;$('t').value=ix;$('t').setAttribute('aria-valuetext',$('when').textContent);
+    const ds=[];wx.h.forEach((h,i)=>{const k=dayKey(h.t);if(!ds.length||ds.at(-1).k!==k)ds.push({k,i,t:h.t})});
+    $('days').innerHTML=ds.map(d=>`<button data-i="${d.i}" aria-pressed="${d.k===dayKey(t)}">${fmt(d.t,{weekday:'short'})} ${fmt(d.t,{day:'numeric'})}</button>`).join('');
+    const k=kpAt(t),na='–';$('nums').innerHTML=[[x.w??na,'mph wind'+(x.d!=null?', '+card(x.d):'')],[x.g||na,'mph gusts'],[x.s!=null?x.s+'%':na,'cloud'],[x.p!=null?x.p+'%':na,'rain'],[x.c!=null?x.c+'°':na,'temp'],[x.v!=null?(x.v>=9.9?'10+':x.v.toFixed(1)):na,'miles visible'],[k!=null?k.toFixed(1):na,'Kp (GPS)'],[card(sun(t,place.a,place.o).az),sun(t,place.a,place.o).h>-.8?'sun direction':'sun is down']].map(n=>`<div><b>${n[0]}</b><span>${n[1]}</span></div>`).join('');
+    const today=wx.h.map((h,i)=>({h,i})).filter(z=>dayKey(z.h.t)===dayKey(t)),top=Math.max(30,...today.map(z=>Math.max(z.h.w||0,z.h.g||0))),px=92/top;
+    $('chart').innerHTML=today.map(({h,i})=>`<button data-i="${i}" class="${i===ix?'on':''}" aria-label="${hh(h.t)}, wind ${h.w}, gusts ${h.g||'none'}"><u style="height:${Math.max(0,(h.g||0)-h.w)*px}px"></u><i style="height:${Math.max(2,h.w*px)}px"></i></button>`).join('');$('a0').textContent=hh(today[0].h.t);$('a1').textContent=hh(today.at(-1).h.t);
+    $('wxn').textContent=`National Weather Service forecast for ${place.n}, updated ${fmt(wx.up,{weekday:'short',hour:'numeric',minute:'2-digit'})}. It's for near the ground, so expect more wind at 400 ft.`;
+  }else{$('when').textContent=wxErr?'No forecast':'Loading forecast…';$('verdict').textContent='';$('why').textContent=wxErr;$('nums').innerHTML=$('chart').innerHTML=$('days').innerHTML=$('wxn').textContent=$('a0').textContent=$('a1').textContent=''}
+  rays.clearLayers();const ray=(b,m,c,tx,da)=>{const e=dest(place.a,place.o,b,m);L.polyline([[place.a,place.o],e],{color:c,weight:4,dashArray:da,interactive:false}).addTo(rays);L.marker(e,{icon:L.divIcon({className:'lbl',html:tx,iconAnchor:[20,10]}),interactive:false,keyboard:false}).addTo(rays)};
+  const nm=kind()==='rise'?'Sunrise':'Sunset',dt=mi(place.a,place.o,...TOWER),city=dt<25&&(place.city??50)>20,az=ev?sun(ev,place.a,place.o).az:null,tb=brg(place.a,place.o,...TOWER);
+  if(ev)ray(az,3.5,'#e2481f',nm);if(city&&dt>.5)ray(tb,Math.min(dt,5),'#0f3a47','Downtown','2 8');
+  const d=stdAt(place.a,place.o);
+  $('card').innerHTML=`<h2>${esc(place.n)}</h2>${place.tip?`<p>${esc(place.tip[view])}</p>`:''}<div class="st">${ev?`<p><b>${nm}</b><span>${fmt(ev,{weekday:'short'})} at ${tm(ev)}, bearing ${Math.round(az)}° (${card(az)}). Best light about ${kind()==='rise'?tm(ev)+' to '+tm(ev+4e6):tm(ev-4e6)+' to '+tm(ev)}.</span></p>`:''}${city?`<p><b>Downtown</b><span>Bearing ${Math.round(tb)}° (${card(tb)}), ${dt.toFixed(1)} miles away</span></p>`:''}<p><b>Airspace</b><span class="${a.c}">${esc(a.t)}${d?' Also closed around big games at '+esc(d)+'.':''}</span></p><p><b>Permission</b><span>${esc(place.own||'Get the landowner\'s okay before launching.')}</span></p></div><div class="act">${ev?`<button class="m" id="aim">Point me at the ${nm.toLowerCase()}</button>`:''}<a href="https://maps.apple.com/?daddr=${place.a},${place.o}">Directions</a></div><p id="turn" aria-live="off"></p>`;
+  if(ev)$('aim').onclick=()=>aim(az);
+  $('lh').textContent={rise:'Best for sunrise',set:'Best for sunset',city:'Best for cityscapes'}[view];
+  $('list').innerHTML=r.map((s,i)=>{const v=air(s.a,s.o);return`<li><button data-s="${SPOTS.indexOf(s)}"><b>${i+1}</b><span>${esc(s.n)}<small>${mi(...origin(),s.a,s.o).toFixed(1)} miles</small></span><em class="${v.c}">${v.s}</em></button></li>`}).join('');
+  $('dist').textContent=r.length?(me?'Straight-line distance from you.':'Distance from downtown San Antonio. Tap Find me to use your location.'):'No saved photo spots within 80 miles. Tap the map and choose "Plan a shot from here".';
+}
+function status(){const c=map.getCenter(),b=blocks.get(bk(c.lat,c.lng)),st=map.getZoom()<9?['wait','Zoom in to load airspace.']:b?.state==='ok'?['go','FAA airspace: live, checked '+new Date(b.data.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})]:b?.state==='error'?['no',known(c.lat,c.lng)?'FAA airspace: saved copy from Dec 30, 2026. The FAA service is busy, trying again soon.':"FAA airspace: not loaded. The FAA service is busy, so don't rely on this area."]:['wait',known(c.lat,c.lng)?'FAA airspace: saved copy from Dec 30, 2026. Getting live data…':'FAA airspace: loading…'];
+  const n=tfr?tfr.filter(t=>t.p[0].some(p=>mi(c.lat,c.lng,p[0],p[1])<30)||inPoly(c.lat,c.lng,t.p)):[],T=tfrErr?['no',"Temporary restrictions: couldn't check."]:!tfr?['wait','Temporary restrictions: loading…']:n.length?['no','Temporary restrictions nearby: '+[...new Set(n.map(t=>t.n))].join('; ')]:['go','Temporary restrictions: none mapped within 30 miles.'];
+  $('src').innerHTML=`<span class="${st[0]}">${esc(st[1])}</span><span class="${T[0]}">${esc(T[1])} <a href="https://tfr.faa.gov/">FAA list</a></span>`}
+// ---------- GPS and compass ----------
+let watch,first=true;function gps(){if(!navigator.geolocation){$('gps').textContent="This browser can't share location";return}
+  $('gps').textContent='Finding you…';first=true;if(watch!=null)navigator.geolocation.clearWatch(watch);
+  watch=navigator.geolocation.watchPosition(p=>{const was=me;me=[p.coords.latitude,p.coords.longitude];$('gps').textContent='Find me';if(first){first=false;store.set('gps',true);choose({n:'My location',a:me[0],o:me[1],own:"Get the landowner's okay before launching."})}else if(!was||mi(...was,...me)>.03)draw()},e=>{$('gps').textContent='Find me';if(first){first=false;$('gps').textContent=e.code===1?'Location is off':'Try again'}},{enableHighAccuracy:true,maximumAge:15e3,timeout:2e4})}
+$('gps').onclick=gps;
+let target=null;const onTurn=e=>{const h=e.webkitCompassHeading??(e.absolute&&e.alpha!=null?360-e.alpha:null);if(h==null||target==null||!$('turn'))return;const d=((target-h+540)%360)-180;$('turn').textContent=Math.abs(d)<4?"You're facing it.":`Turn ${d>0?'right':'left'} ${Math.abs(Math.round(d))}°`};
+function stopTurn(){target=null;removeEventListener('deviceorientation',onTurn);removeEventListener('deviceorientationabsolute',onTurn)}
+async function aim(az){if(target!=null){stopTurn();$('turn').textContent='';return}try{if(window.DeviceOrientationEvent?.requestPermission&&await DeviceOrientationEvent.requestPermission()!=='granted')throw 0}catch{$('turn').textContent='Compass access is off for this page.';return}
+  target=az;$('turn').textContent='Hold the phone flat…';addEventListener('ondeviceorientationabsolute'in window?'deviceorientationabsolute':'deviceorientation',onTurn);setTimeout(()=>{if($('turn')?.textContent.startsWith('Hold'))$('turn').textContent='No compass found on this device.'},4000)}
+// ---------- controls ----------
+$('views').onclick=e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.v;const r=ranked();if(r.length&&place.n!=='Your chosen point'&&place.n!=='My location'){const best=r[0];if(best!==place){place=best;map.panTo([best.a,best.o]);loadWx();return}}snap();draw()};
+$('t').oninput=e=>{ix=+e.target.value;draw()};
+$('days').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=dayKey(wx.h[b.dataset.i].t),v=events(kind()).find(x=>dayKey(x)===k),i=wx.h.findIndex(x=>x.t<=v&&v<x.t+HR);ix=i>=0?i:+b.dataset.i;draw()};
+$('chart').onclick=e=>{const b=e.target.closest('button');if(b){ix=+b.dataset.i;draw()}};
+$('list').onclick=e=>{const b=e.target.closest('button');if(b){choose(SPOTS[b.dataset.s]);scrollTo({top:0})}};
+document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;['map','check','log'].forEach(p=>$('v-'+p).hidden=p!==b.dataset.p);document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-pressed',x===b));scrollTo(0,0);if(b.dataset.p==='map')map.invalidateSize();if(b.dataset.p==='log'){$('ld').value=new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);if(!$('lp').value&&place&&place.n!=='My location')$('lp').value=place.n}};
+// ---------- checklist and logbook ----------
+const CK=['Checked airspace in B4UFLY','LAANC approval in hand, if needed','Checked for temporary restrictions','Landowner okay to launch','TRUST certificate and registration on me','Registration number visible on the drone','Remote ID working','Batteries charged: drone, controller, phone','Propellers undamaged and tight','Memory card in, with space','Lens clean, ND filter chosen','Return-to-home height above nearby obstacles','Home point set and GPS locked','People and traffic clear of the area'];
+let ticks=store.get('ticks',[]);const drawCk=()=>{$('ck').innerHTML=CK.map((c,i)=>`<li><label><input type="checkbox" data-i="${i}" ${ticks.includes(c)?'checked':''}><span>${c}</span></label></li>`).join('')};drawCk();
+$('ck').onchange=e=>{const c=CK[e.target.dataset.i];ticks=e.target.checked?[...ticks,c]:ticks.filter(x=>x!==c);store.set('ticks',ticks)};$('reset').onclick=()=>{ticks=[];store.set('ticks',ticks);drawCk()};
+let log=store.get('log',[]);const drawLog=()=>{const m=log.reduce((s,l)=>s+(+l.m||0),0);$('tot').textContent=log.length?`${log.length} flight${log.length>1?'s':''}, ${Math.floor(m/60)} h ${m%60} min in the air`:'No flights yet.';$('copy').hidden=!log.length;$('logs').innerHTML=log.map((l,i)=>`<div class="en"><div><b>${esc(l.p)}</b><small>${esc([l.d,l.m&&l.m+' min',l.b].filter(Boolean).join(' · '))}</small>${esc(l.n)}</div><button class="l" data-i="${i}">Delete</button></div>`).join('')};drawLog();
+$('lf').onsubmit=e=>{e.preventDefault();const n=[{d:$('ld').value,p:$('lp').value.trim(),m:$('lm').value,b:$('lb').value.trim(),n:$('ln').value.trim()},...log].sort((a,b)=>b.d.localeCompare(a.d));if(!store.set('log',n)){$('tot').textContent="Couldn't save. This phone's browser storage is full or off.";return}log=n;$('lm').value=$('ln').value='';drawLog()};
+$('logs').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.textContent!=='Tap again'){b.textContent='Tap again';return}log.splice(+b.dataset.i,1);store.set('log',log);drawLog()};
+$('copy').onclick=async()=>{const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"',t=['Date,Place,Minutes,Battery,Notes',...log.map(l=>[l.d,l.p,l.m,l.b,l.n].map(q).join())].join('\n');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copied'}catch{$('copy').textContent="Couldn't copy"}setTimeout(()=>$('copy').textContent='Copy logbook',2000)};
+// ---------- start ----------
+place=[...SPOTS].sort((x,y)=>score(y)-score(x))[0];status();draw();loadWx();loadKp();loadTfr();
+fetch('data/san-antonio.json').then(r=>r.json()).then(d=>{saved=d;redraw();status();draw()}).catch(()=>{}).finally(loadView);
+if(store.get('gps'))gps();
+let seen=Date.now();document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(Date.now()-seen>10*6e4){seen=Date.now();loadTfr();loadKp();loadWx(wx?.h[ix]?.t)}});
+setInterval(()=>{if(!document.hidden){loadTfr();for(const[k,b]of blocks)if(b.state==='error'&&Date.now()-b.at>6e4)loadView()}},5*6e4);
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
