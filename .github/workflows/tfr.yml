@@ -1,0 +1,31 @@
+# The FAA site doesn't let web pages read its temporary flight restrictions directly,
+# so this saves a copy to the "data" branch, which the app reads.
+name: Save temporary flight restrictions
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/tfr.yml']
+permissions:
+  contents: write
+concurrency: tfr
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch and check the list
+        run: |
+          curl -fsS --retry 4 --retry-all-errors --max-time 60 -o raw.json 'https://tfr.faa.gov/geoserver/TFR/ows?service=WFS&version=1.1.0&request=GetFeature&typeName=TFR:V_TFR_LOC&maxFeatures=1000&outputFormat=application/json&srsname=EPSG:4326'
+          mkdir out
+          jq -ce 'if (.features | length) > 0 then {at: (now * 1000 | floor), features: .features} else error("empty list") end' raw.json > out/tfr.json
+      - name: Save to the data branch
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd out
+          git init -qb data
+          git add tfr.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm 'Temporary flight restrictions'
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
