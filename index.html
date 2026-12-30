@@ -13,8 +13,9 @@
 <div class="w"><div class="row" id="lay" role="group" aria-label="Map layers"></div>
 <div id="src" aria-live="polite"></div>
 <p class="note">Tap the map to check any point. Zoom in for the limit in each square.</p>
-<div class="key"><span><i style="background:#b0124f55;border:2px solid #b0124f"></i>Security restriction: no drones</span><span><i style="background:#ff000033;border:2px dashed #e00000"></i>Temporary restriction</span><span><i style="border:2px solid #1f6fb5"></i>Controlled airspace edge</span><span><i style="border:2px dashed #6b2fa0"></i>Stadium, event days</span><span><i style="background:#3b8fd0"></i>Approval, up to 400 ft</span><span><i style="background:#f2c230"></i>200–300 ft</span><span><i style="background:#f08a24"></i>50–150 ft</span><span><i style="background:#cf2e25"></i>0 ft: stay out</span></div>
+<div class="key"><span><i style="background:#b0124f55;border:2px solid #b0124f"></i>Security restriction: no drones</span><span><i style="background:#ff000033;border:2px dashed #e00000"></i>Temporary restriction</span><span><i style="border:2px solid #1f6fb5"></i>Controlled airspace edge</span><span><i style="border:2px dashed #6b2fa0"></i>Stadium, event days</span><span><i style="background:#3b8fd0"></i>Approval, up to 400 ft</span><span><i style="background:#f2c230"></i>200–300 ft</span><span><i style="background:#f08a24"></i>50–150 ft</span><span><i style="background:#cf2e25"></i>0 ft: stay out</span><span><i style="background:linear-gradient(90deg,#fff3b0,#ffa500,#e00000)"></i>Lightning strikes</span></div>
 <div id="now"><div id="when"></div><div id="verdict"></div><div id="why"></div></div>
+<p class="note"><b>If you hear thunder, land and go inside.</b> Wait 30 minutes after the last thunder. The lightning map can run 15 to 30 minutes behind.</p>
 <div class="row" id="days"></div><label for="t" class="note">Slide to change the hour</label><input type="range" id="t" min="0" max="1" step="1" value="0">
 <div class="nums" id="nums"></div><div id="chart" aria-label="Wind and gusts by hour"></div><div class="ax"><span id="a0"></span><span>Grey: wind. Orange: gusts above it.</span><span id="a1"></span></div>
 <p class="note" id="wxn"></p></div>
@@ -24,8 +25,9 @@
 <li><b>This map can't approve a flight.</b> Check B4UFLY and request LAANC in an FAA-approved app such as AutoPylot right before takeoff.</li>
 <li><b>No photo spot here is confirmed open to launch from.</b> Get the landowner's okay first.</li>
 <li><b>Don't launch in</b> national parks, Texas state parks, Bexar County parks without a Part 107 certificate, or Corps of Engineers parks.</li>
-<li><b>Go, wait or no-go</b> is a weather guide only: wait above 15 mph wind or 20 mph gusts, no-go above 20 or 27, with a 50% chance of rain, or under 3 miles visibility. Kp of 5 or more means wait, because GPS can drift.</li></ul>
-<p class="note">Sources: FAA UAS data, FAA temporary restrictions, National Weather Service, NOAA space weather, Iowa State University NEXRAD radar, USGS The National Map. Not affiliated with any of them.</p></div></section>
+<li><b>Go, wait or no-go is a guide, and the decision is yours.</b> No-go: lightning within 10 miles, storms likely, a storm or wind warning, wind over 20 mph, gusts over 27, 50% chance of rain, visibility under 3 miles, or a flight restriction.</li>
+<li><b>Wait:</b> lightning within 25 miles, a slight chance of storms, wind over 15 mph, gusts over 20, 25% chance of rain, visibility under 5 miles, freezing or above 95°F, Kp of 5 or more, or darkness.</li></ul>
+<p class="note">Sources: FAA UAS data, FAA temporary restrictions, National Weather Service, NOAA space weather, NOAA nowCOAST lightning, Iowa State University NEXRAD radar, USGS The National Map. Not affiliated with any of them.</p></div></section>
 </div>
 <div id="v-check" class="w pg" hidden><h2>Preflight checklist</h2><ul class="ck" id="ck"></ul><button class="l" id="reset">Clear all ticks</button></div>
 <div id="v-log" class="w pg" hidden><h2>Logbook</h2><p class="note">Saved on this phone only. Copy it out now and then as a backup.</p>

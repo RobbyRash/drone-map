@@ -12,7 +12,7 @@ const sun=(t,a,o)=>{const d=t/864e5-10957.5,g=(357.529+.98560028*d)*rad,q=280.45
 const inRing=(a,o,p)=>{let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++)if((p[i][0]>a)!==(p[j][0]>a)&&o<(p[j][1]-p[i][1])*(a-p[i][0])/(p[j][0]-p[i][0])+p[i][1])c=!c;return c};
 const inPoly=(a,o,rings)=>rings.reduce((c,r)=>c!==inRing(a,o,r),false); // even-odd, so holes work
 // ---------- state ----------
-let view='set',me=null,place=null,tz=Intl.DateTimeFormat().resolvedOptions().timeZone,wx=null,wxErr='',ix=0,kp=null,tfr=null,tfrErr=false,saved=null,wxToken=0;
+let view='set',me=null,place=null,tz=Intl.DateTimeFormat().resolvedOptions().timeZone,wx=null,wxErr='',ix=0,kp=null,tfr=null,tfrErr=false,saved=null,wxToken=0,ltg=null,ltgToken=0,alerts;
 const fmt=(t,o)=>new Intl.DateTimeFormat('en-US',{timeZone:tz,...o}).format(t),tm=t=>fmt(t,{hour:'numeric',minute:'2-digit'}),hh=t=>fmt(t,{hour:'numeric'}),dayKey=t=>fmt(t,{year:'numeric',month:'2-digit',day:'2-digit'});
 // ---------- FAA data, loaded in 1-degree blocks ----------
 const FAA='https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services/';
@@ -74,9 +74,11 @@ function air(a,o){
 const map=L.map('map',{zoomControl:true,maxZoom:16,minZoom:4}).setView(store.get('at',[29.47,-98.47]),store.get('z',10));
 map.attributionControl.setPrefix('');
 L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:16,maxZoom:16,attribution:'USGS · FAA · NWS'}).addTo(map);
-const cv=L.canvas({padding:.3}),G=['Altitude limits','Security restrictions','Temporary restrictions','Controlled airspace','Stadiums','Club fields','Radar'].map(n=>({n,g:L.layerGroup()}));
+const cv=L.canvas({padding:.3}),G=['Altitude limits','Security restrictions','Temporary restrictions','Controlled airspace','Stadiums','Club fields','Lightning','Radar'].map(n=>({n,g:L.layerGroup()}));
 const off=store.get('off',['Radar']);G.forEach(x=>{if(!off.includes(x.n)&&x.n!=='Radar')x.g.addTo(map)});
 const[gAlt,gSec,gTfr,gCls,gStd,gFld]=G.map(x=>x.g),lbls=L.layerGroup().addTo(gAlt);
+const NC='https://nowcoast.noaa.gov/geoserver/observations/lightning_detection/ows',LL='ldn_lightning_strike_density';
+const ltgTiles=L.tileLayer.wms(NC,{layers:LL,format:'image/png',transparent:true,opacity:.75,maxZoom:16,zIndex:6}).addTo(G[6].g);
 const col=c=>c===0?'#cf2e25':c<200?'#f08a24':c<400?'#f2c230':'#3b8fd0',drawn=new Map();
 const ic=(c,h,s)=>L.divIcon({className:'',html:`<div class="${c}">${h}</div>`,iconSize:[s,s],iconAnchor:c.startsWith('pin')?[s/2,s+6]:[s/2,s/2]});
 function drawBlock({data:d}){
@@ -115,17 +117,51 @@ async function loadTfr(){try{const r=await fetch('https://raw.githubusercontent.
 async function getJson(u){for(let i=0;;i++){try{const r=await fetch(u,{headers:{Accept:'application/geo+json'}});if(r.ok)return await r.json();if(r.status===404||i>=3)throw new Error(r.status)}catch(e){if(i>=3||e.message==='404')throw e}await wait(1200*(i+1))}}
 function hours(p,conv){const m=new Map();for(const v of p?.values||[]){const[s,d]=v.validTime.split('/'),x=/P(?:(\d+)D)?(?:T(?:(\d+)H)?)?/.exec(d)||[],n=(+x[1]||0)*24+(+x[2]||0)||1,t=Math.floor(Date.parse(s)/HR);for(let i=0;i<n;i++)m.set(t+i,v.value==null?null:conv(v.value,p.uom||''))}return m}
 const mph=(v,u)=>Math.round(/km_h/.test(u)?v*.621371:/m_s/.test(u)?v*2.23694:/kn/.test(u)?v*1.15078:v);
-async function loadWx(keep){const p=place,tk=++wxToken;wx=null;wxErr='';draw();
+// 0 none, 1 slight chance, 2 more than that
+const storm=v=>Math.max(0,...(Array.isArray(v)?v:[]).filter(w=>w.weather==='thunderstorms').map(w=>/slight|isolated/.test(w.coverage||'')?1:2));
+async function loadAlerts(p,tk){try{const j=await getJson(`https://api.weather.gov/alerts/active?point=${p.a.toFixed(4)},${p.o.toFixed(4)}`);if(tk!==wxToken)return;
+  alerts=j.features.map(f=>f.properties).filter(x=>/thunder|tornado|wind|hurricane|tropical|dust|squall|ice|blizzard|winter|fog|special weather/i.test(x.event)).map(x=>({n:x.event,a:Date.parse(x.onset||x.effective),b:Date.parse(x.ends||x.expires)}))}catch{if(tk===wxToken)alerts=null}draw()}
+// Lightning: NOAA's 15-minute strike grid (5-mile squares). Reads the last three maps around the spot and measures to the nearest square with a strike.
+async function loadLtg(){const p=place,tk=++ltgToken;
+  try{const cap=await fetch(NC+'?service=WMS&version=1.3.0&request=GetCapabilities');if(!cap.ok)throw 0;
+    const at=Date.parse((/name="time"[^>]*default="([^"]+)"/.exec(await cap.text())||[])[1]);if(!(Date.now()-at<HR))throw 0;
+    const N=120,R=30,k=1609.34/Math.cos(p.a*rad),c=L.CRS.EPSG3857.project(L.latLng(p.a,p.o)),half=R*k;let best=Infinity;
+    await Promise.all([0,1,2].map(async i=>{const q=new URLSearchParams({service:'WMS',version:'1.1.1',request:'GetMap',layers:LL,styles:'',format:'image/png',transparent:'true',srs:'EPSG:3857',width:N,height:N,bbox:[c.x-half,c.y-half,c.x+half,c.y+half].join(),time:new Date(at-i*9e5).toISOString()});
+      const res=await fetch(NC+'?'+q);if(!res.ok||!/png/.test(res.headers.get('content-type')))throw 0;const bm=await createImageBitmap(await res.blob()),cv2=document.createElement('canvas');cv2.width=cv2.height=N;const x=cv2.getContext('2d',{willReadFrequently:true});x.drawImage(bm,0,0);const d=x.getImageData(0,0,N,N).data;
+      for(let j=0;j<N*N;j++)if(d[j*4+3]>30)best=Math.min(best,Math.hypot(j%N+.5-N/2,Math.floor(j/N)+.5-N/2)*2*R/N)}));
+    if(tk!==ltgToken)return;ltg={at,mi:best};ltgTiles.setParams({time:new Date(at).toISOString()})}catch{if(tk!==ltgToken)return;ltg={err:true}}draw()}
+async function loadWx(keep){const p=place,tk=++wxToken;alerts=undefined;ltg=null;loadAlerts(p,tk);loadLtg();wx=null;wxErr='';draw();
   try{const pt=(await getJson(`https://api.weather.gov/points/${p.a.toFixed(4)},${p.o.toFixed(4)}`)).properties,g=(await getJson(pt.forecastGridData)).properties;if(tk!==wxToken)return;
     tz=pt.timeZone||tz;const id=(v)=>Math.round(v),W=hours(g.windSpeed,mph),Gu=hours(g.windGust,mph),D=hours(g.windDirection,id),S=hours(g.skyCover,id),P=hours(g.probabilityOfPrecipitation,id),V=hours(g.visibility,v=>v/1609.34),T=hours(g.temperature,(v,u)=>Math.round(/degC/.test(u)?v*1.8+32:v));
-    const h0=Math.floor(Date.now()/HR),h=[];for(let t=h0;W.has(t)&&h.length<156;t++)h.push({t:t*HR,w:W.get(t),g:Gu.get(t),d:D.get(t),s:S.get(t),p:P.get(t),v:V.get(t),c:T.get(t)});
+    const TH=hours(g.probabilityOfThunder,id),TS=hours(g.weather,storm);const h0=Math.floor(Date.now()/HR),h=[];for(let t=h0;W.has(t)&&h.length<156;t++)h.push({t:t*HR,w:W.get(t),g:Gu.get(t),d:D.get(t),s:S.get(t),p:P.get(t),v:V.get(t),c:T.get(t),th:TH.get(t),ts:TS.size?TS.get(t)||0:null});
     if(!h.length)throw new Error('empty');wx={h,up:Date.parse(g.updateTime)};if(keep){const i=h.findIndex(x=>x.t===keep);ix=i<0?0:i}else snap()}
   catch(e){if(tk!==wxToken)return;wxErr=e.message==='404'?'The National Weather Service only covers the US.':"Couldn't load the forecast. Check your signal and tap a day or spot to retry."}
   draw()}
 async function loadKp(){try{kp=(await(await fetch('https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json')).json()).map(x=>Array.isArray(x)?[Date.parse(x[0].replace(' ','T')+'Z'),+x[1]]:[Date.parse(x.time_tag+'Z'),+x.kp]).filter(x=>x[0]&&!isNaN(x[1]))}catch{kp=null}draw()}
 const kpAt=t=>{const x=kp?.filter(k=>k[0]<=t&&t<k[0]+3*HR).pop();return x?x[1]:null};
-function verdict(x){const k=kpAt(x.t),no=[],w=[],g=x.g||0;if(x.w>20)no.push('wind');else if(x.w>15)w.push('wind');if(g>27)no.push('gusts');else if(g>20)w.push('gusts');if(x.p>=50)no.push('rain');if(x.v!=null&&x.v<3)no.push('low visibility');if(k>=5)w.push('GPS interference (Kp '+k.toFixed(1)+')');
-  return no.length?['no','No-go','Because of '+no.concat(w).join(', ')+'.']:w.length?['wait','Wait','Because of '+w.join(', ')+'.']:['go','Go on weather','']}
+// Each factor: name, value, status (go, wait, no, ask = couldn't check, '' = information only), and the reason used in the summary.
+const lv=(v,w,n)=>v==null?'ask':n(v)?'no':w(v)?'wait':'go';
+function factors(x){const out=[],add=(n,v,s,why)=>out.push({n,v,s,why}),k=kpAt(x.t),a=air(place.a,place.o),h=sun(Math.max(x.t,x.t===wx.h[0].t?Date.now():0)+(x.t===wx.h[0].t?0:18e5),place.a,place.o).h,soon=x.t<Date.now()+HR,u=(v,t)=>v==null?'No data':v+t;
+  add('Airspace',a.s==='400 ft'?'Clear to 400 ft':a.s,a.c==='no'?'no':a.s==='Not checked'?'ask':a.s.startsWith('Approval')?'ok':'go','airspace');
+  add('Temporary limits',tfrAt(place.a,place.o)?'Here':!tfr||tfrErr?"Couldn't check":'None here',tfrAt(place.a,place.o)?'no':!tfr||tfrErr?'ask':'go','a temporary flight restriction');
+  if(soon){const l=ltg;add('Lightning now',!l?'Checking…':l.err?"Couldn't check":l.mi===Infinity?'None in 30 mi':l.mi<5?'Within 5 mi':Math.round(l.mi)+' mi away',!l||l.err?'ask':l.mi<=10?'no':l.mi<=25?'wait':'go','lightning '+(l&&l.mi<5?'within 5 miles':l&&l.mi<99?Math.round(l.mi)+' miles away':''))}
+  const th=x.th,ts=x.ts;add('Thunderstorms',th!=null?th+'% chance':ts==null?'No data':['None forecast','Slight chance','Forecast'][ts],th==null&&ts==null?'ask':th>=30||ts===2?'no':th>=10||ts===1?'wait':'go','thunderstorms in the forecast');
+  const al=(alerts||[]).filter(z=>x.t+HR>z.a&&x.t<z.b),warn=al.find(z=>/warning/i.test(z.n));add('Weather alerts',alerts===undefined?'Checking…':alerts===null?"Couldn't check":al.length?(warn||al[0]).n:'None',alerts?warn?'no':al.length?'wait':'go':'ask',al.length?'a '+(warn||al[0]).n:'');
+  add('Wind',u(x.w,' mph')+(x.w&&x.d!=null?', '+card(x.d):''),lv(x.w,v=>v>15,v=>v>20),'wind');
+  add('Gusts',x.g==null?'None listed':x.g+' mph',x.g>27?'no':x.g>20?'wait':'go','gusts');
+  add('Rain chance',u(x.p,'%'),lv(x.p,v=>v>=25,v=>v>=50),'rain');
+  add('Visibility',x.v==null?'No data':x.v>=9.9?'10+ miles':x.v.toFixed(1)+' miles',lv(x.v,v=>v<5,v=>v<3),'low visibility');
+  add('Temperature',u(x.c,'°F'),lv(x.c,v=>v<32||v>95,v=>v<14||v>104),x.c>50?'heat':'cold');
+  add('GPS (Kp index)',k==null?'No data':k.toFixed(1),lv(k,v=>v>=5,v=>v>=7),'GPS interference');
+  add('Light',h>-.833?'Daylight':h>-6?'Twilight':'Dark',h>-6?'go':'wait','darkness');
+  add('Cloud',u(x.s,'%'),'');add('Sun',h>-.833?card(sun(x.t,place.a,place.o).az)+', '+Math.round(h)+'° up':'Down','');
+  return out}
+const LABEL={go:'OK',ok:'Get approval',wait:'Caution',no:'No-go',ask:'Check'};
+function verdict(f){const pick=s=>f.filter(z=>z.s===s),why=z=>z.map(y=>y.why).filter(Boolean).join(', '),ask=pick('ask'),no=pick('no'),w=pick('wait'),miss=ask.length?' Not checked: '+ask.map(z=>z.n.toLowerCase()).join(', ').replace('gps (kp index)','GPS')+'.':'';
+  if(no.length)return['no','No-go','Because of '+why(no.concat(w))+'.'+miss];
+  if(w.length)return['wait','Wait','Because of '+why(w)+'.'+miss];
+  if(ask.length)return['wait','Check first','Everything else looks fine.'+miss];
+  return pick('ok').length?['go','Go with approval','Conditions look fine. Get LAANC approval first.']:['go','Go','']}
 // ---------- sunrise and sunset ----------
 function events(kind){const out=[],a=place.a,o=place.o,s=Math.floor(Date.now()/HR)*HR-24*HR;let p=sun(s,a,o).h+.833;for(let t=s+HR;t<s+200*HR;t+=HR){const h=sun(t,a,o).h+.833;if(kind==='rise'?p<0&&h>=0:p>=0&&h<0){let lo=t-HR,hi=t;for(let i=0;i<22;i++){const m=(lo+hi)/2;(sun(m,a,o).h<-.833)===(kind==='rise')?lo=m:hi=m}out.push(lo)}p=h}return out}
 const kind=()=>view==='rise'?'rise':'set';
@@ -144,14 +180,14 @@ function draw(){if(!place)return;const r=ranked(),x=wx?.h[ix];
   if(!r.includes(place)&&place.n!=='My location')L.marker([place.a,place.o],{icon:ic('pin on','<b>•</b>',40),alt:place.n}).addTo(pins);
   if(me){mm?mm.setLatLng(me):mm=L.marker(me,{icon:ic('me','',20),alt:'You',zIndexOffset:500}).addTo(map)}
   const t=x?x.t:Date.now(),ev=evOn(t),a=air(place.a,place.o);
-  if(x){const[c,s,y]=verdict(x);$('when').textContent=fmt(t,{weekday:'short',month:'short',day:'numeric'})+', '+hh(t);$('verdict').textContent=s;$('verdict').className=c;$('why').textContent=y;
+  if(x){const F=factors(x),[c,s,y]=verdict(F);$('when').textContent=fmt(t,{weekday:'short',month:'short',day:'numeric'})+', '+hh(t);$('verdict').textContent=s;$('verdict').className=c;$('why').textContent=y;
     $('t').max=wx.h.length-1;$('t').value=ix;$('t').setAttribute('aria-valuetext',$('when').textContent);
     const ds=[];wx.h.forEach((h,i)=>{const k=dayKey(h.t);if(!ds.length||ds.at(-1).k!==k)ds.push({k,i,t:h.t})});
     $('days').innerHTML=ds.map(d=>`<button data-i="${d.i}" aria-pressed="${d.k===dayKey(t)}">${fmt(d.t,{weekday:'short'})} ${fmt(d.t,{day:'numeric'})}</button>`).join('');
-    const k=kpAt(t),na='–';$('nums').innerHTML=[[x.w??na,'mph wind'+(x.d!=null?', '+card(x.d):'')],[x.g||na,'mph gusts'],[x.s!=null?x.s+'%':na,'cloud'],[x.p!=null?x.p+'%':na,'rain'],[x.c!=null?x.c+'°':na,'temp'],[x.v!=null?(x.v>=9.9?'10+':x.v.toFixed(1)):na,'miles visible'],[k!=null?k.toFixed(1):na,'Kp (GPS)'],[card(sun(t,place.a,place.o).az),sun(t,place.a,place.o).h>-.8?'sun direction':'sun is down']].map(n=>`<div><b>${n[0]}</b><span>${n[1]}</span></div>`).join('');
+    $('nums').innerHTML=F.map(z=>`<div><span>${esc(z.n)}</span><b>${esc(z.v)}</b>${z.s?`<em class="${{ok:'go',ask:'wait'}[z.s]||z.s}">${LABEL[z.s]}</em>`:''}</div>`).join('');
     const today=wx.h.map((h,i)=>({h,i})).filter(z=>dayKey(z.h.t)===dayKey(t)),top=Math.max(30,...today.map(z=>Math.max(z.h.w||0,z.h.g||0))),px=92/top;
     $('chart').innerHTML=today.map(({h,i})=>`<button data-i="${i}" class="${i===ix?'on':''}" aria-label="${hh(h.t)}, wind ${h.w}, gusts ${h.g||'none'}"><u style="height:${Math.max(0,(h.g||0)-h.w)*px}px"></u><i style="height:${Math.max(2,h.w*px)}px"></i></button>`).join('');$('a0').textContent=hh(today[0].h.t);$('a1').textContent=hh(today.at(-1).h.t);
-    $('wxn').textContent=`National Weather Service forecast for ${place.n}, updated ${fmt(wx.up,{weekday:'short',hour:'numeric',minute:'2-digit'})}. It's for near the ground, so expect more wind at 400 ft.`;
+    $('wxn').textContent=`National Weather Service forecast for ${place.n}, updated ${fmt(wx.up,{weekday:'short',hour:'numeric',minute:'2-digit'})}. It's for near the ground, so expect more wind at 400 ft.${ltg?.at?` Lightning map: ${tm(ltg.at)}, covering the 45 minutes before.`:''}`;
   }else{$('when').textContent=wxErr?'No forecast':'Loading forecast…';$('verdict').textContent='';$('why').textContent=wxErr;$('nums').innerHTML=$('chart').innerHTML=$('days').innerHTML=$('wxn').textContent=$('a0').textContent=$('a1').textContent=''}
   rays.clearLayers();const ray=(b,m,c,tx,da)=>{const e=dest(place.a,place.o,b,m);L.polyline([[place.a,place.o],e],{color:c,weight:4,dashArray:da,interactive:false}).addTo(rays);L.marker(e,{icon:L.divIcon({className:'lbl',html:tx,iconAnchor:[20,10]}),interactive:false,keyboard:false}).addTo(rays)};
   const nm=kind()==='rise'?'Sunrise':'Sunset',dt=mi(place.a,place.o,...TOWER),city=dt<25&&(place.city??50)>20,az=ev?sun(ev,place.a,place.o).az:null,tb=brg(place.a,place.o,...TOWER);
@@ -195,5 +231,5 @@ place=[...SPOTS].sort((x,y)=>score(y)-score(x))[0];status();draw();loadWx();load
 fetch('data/san-antonio.json').then(r=>r.json()).then(d=>{saved=d;redraw();status();draw()}).catch(()=>{}).finally(loadView);
 if(store.get('gps'))gps();
 let seen=Date.now();document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(Date.now()-seen>10*6e4){seen=Date.now();loadTfr();loadKp();loadWx(wx?.h[ix]?.t)}});
-setInterval(()=>{if(!document.hidden){loadTfr();for(const[k,b]of blocks)if(b.state==='error'&&Date.now()-b.at>6e4)loadView()}},5*6e4);
+setInterval(()=>{if(!document.hidden){loadTfr();loadLtg();for(const[k,b]of blocks)if(b.state==='error'&&Date.now()-b.at>6e4)loadView()}},5*6e4);
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});

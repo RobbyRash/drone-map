@@ -1,6 +1,6 @@
 # Drone map
 
-A live preflight and photo-planning map for recreational drone flying. It shows FAA altitude limits, security and temporary restrictions, wind, gusts, radar, GPS conditions, and where the sun will be.
+A live preflight and photo-planning map for recreational drone flying. It shows FAA altitude limits, security and temporary restrictions, wind, gusts, lightning, radar, GPS conditions, and where the sun will be.
 
 **It cannot approve a flight.** Check B4UFLY and get LAANC approval in an FAA-approved app before takeoff.
 
@@ -14,6 +14,6 @@ A live preflight and photo-planning map for recreational drone flying. It shows 
 
 ## Data
 
-FAA UAS Data Delivery System, FAA temporary flight restrictions, National Weather Service, NOAA Space Weather Prediction Center, Iowa State University NEXRAD radar tiles, USGS The National Map. Maps drawn with Leaflet.
+FAA UAS Data Delivery System, FAA temporary flight restrictions, National Weather Service, NOAA Space Weather Prediction Center, NOAA nowCOAST lightning strike density, Iowa State University NEXRAD radar tiles, USGS The National Map. Maps drawn with Leaflet.
 
 Your location, checklist and logbook stay in your browser. The coordinates of the place you're planning go to the National Weather Service, and the area you're viewing goes to the map, radar and FAA services.
