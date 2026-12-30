@@ -101,8 +101,11 @@ map.on('click',e=>{if(!$('pick').hidden){sheet(false);return}const{lat:a,lng:o}=
   el.innerHTML=`<b class="${r.c==='no'?'bad':''}">${esc(r.s==='400 ft'?'No FAA approval needed':r.s)}</b><p>${esc(r.t)}</p>${k?`<p>${esc(k.n)}, Class ${esc(k.k)}</p>`:''}${d?`<p>Inside the ${esc(d)} ring. Closed around NFL, major league baseball and major college football games.</p>`:''}<p>You still need the landowner's okay to launch.</p>`;
   const b=document.createElement('button');b.textContent='Plan a shot from here';b.onclick=()=>{map.closePopup();choose({n:'Your chosen point',a,o,own:'Find out who owns the land and ask before launching.'})};el.append(b);
   L.popup({maxWidth:270}).setLatLng(e.latlng).setContent(el).openOn(map)});
-$('lay').innerHTML=G.map((x,i)=>`<button data-l="${i}" aria-pressed="${x.n!=='Radar'&&!off.includes(x.n)}">${x.n}</button>`).join('');
-$('lay').onclick=e=>{const b=e.target.closest('button');if(!b)return;const x=G[b.dataset.l],on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on);if(x.n==='Radar')radar(on);else on?x.g.addTo(map):x.g.remove();store.set('off',G.filter((y,i)=>$('lay').children[i].getAttribute('aria-pressed')!=='true').map(y=>y.n))};
+$('lay').innerHTML='<h3>Map layers</h3>'+G.map((x,i)=>`<label><input type="checkbox" data-l="${i}" ${x.n!=='Radar'&&!off.includes(x.n)?'checked':''}><span>${x.n}</span></label>`).join('');
+$('lay').onchange=e=>{const x=G[e.target.dataset.l],on=e.target.checked;if(x.n==='Radar')radar(on);else on?x.g.addTo(map):x.g.remove();store.set('off',G.filter((y,i)=>!$('lay').querySelector(`[data-l="${i}"]`).checked).map(y=>y.n))};
+function pop(id){for(const b of document.querySelectorAll('[data-pop]')){const on=b.dataset.pop===id&&$(id).hidden;$(b.dataset.pop).hidden=!on;b.setAttribute('aria-expanded',on)}}
+document.querySelectorAll('[data-pop]').forEach(b=>b.onclick=()=>pop(b.dataset.pop));
+document.addEventListener('click',e=>{if(($('lay').hidden&&$('leg').hidden)||e.target.closest('.pop,[data-pop]'))return;pop();if(e.target.closest('#map')){e.stopPropagation();e.preventDefault()}},true);
 // Radar: last 50 minutes, looping.
 let rl=[],rt;function radar(on){clearInterval(rt);rl.forEach(l=>l.remove());rl=[];$('rad').style.display=on?'block':'none';if(!on)return;
   const ago=[50,40,30,20,10,0];rl=ago.map(m=>L.tileLayer(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913${m?'-m'+m+'m':''}/{z}/{x}/{y}.png?${Math.floor(Date.now()/3e5)}`,{opacity:0,maxZoom:16,maxNativeZoom:10,zIndex:5}).addTo(map));
@@ -182,7 +185,7 @@ const score=s=>(air(s.a,s.o).c==='no'?-100:0)+(s[vt(s)]||0)-(ceil(s.a,s.o)>=0?(c
 const ranked=()=>near().sort((x,y)=>score(y)-score(x));
 const pins=L.layerGroup().addTo(map),rays=L.layerGroup().addTo(map);let mm;
 NOLAUNCH.forEach(b=>L.marker([b[1],b[2]],{icon:ic('ban','',22),alt:'No launch: '+b[0]}).bindPopup("<b>Don't launch here</b><p>"+esc(b[0])+'</p>').addTo(map));
-function sheet(on){$('pick').hidden=!on;if(on)$('pick').scrollTop=0}
+function sheet(on){if(on)pop();$('pick').hidden=!on;if(on)$('pick').scrollTop=0}
 // Keeps the chosen pin in the part of the map above the details panel.
 function frame(p){const z=Math.max(map.getZoom(),11),h=map.getContainer().getBoundingClientRect(),top=innerHeight-$('pick').offsetHeight-60,want=$('pick').hidden?h.height/2:Math.max(70,Math.min(h.height/2,(top-Math.max(0,h.top))*.6+Math.max(0,-h.top)));map.setView(map.unproject(map.project([p.a,p.o],z).add([0,h.height/2-want]),z),z)}
 function choose(p,open=true){place=p;stopTurn();draw();sheet(open);if(open&&scrollY>0)scrollTo({top:0});frame(p);loadWx(wx?.h[ix]?.t)}
@@ -212,15 +215,17 @@ function draw(){if(!place)return;const r=ranked(),x=wx?.h[ix];
   if($('aim'))$('aim').onclick=()=>aim(ty==='city'?tb:az);
   $('lh').textContent={all:'Best photo spots',rise:'Best for sunrise',set:'Best for sunset',city:'Best for cityscapes',mtn:'Best mountain views',beach:'Best beaches',stream:'Best waterfalls and streams',pano:'Best panoramas'}[view];
   $('list').innerHTML=r.map(s=>{const v=air(s.a,s.o);return`<li><button data-s="${SPOTS.indexOf(s)}"><i class="dot ${vt(s)}">${icon(vt(s))}</i><span>${esc(s.n)}<small>${TYPES[vt(s)][0]}, ${mi(...origin(),s.a,s.o).toFixed(1)} miles</small></span><em class="${v.c}">${v.s}</em></button></li>`}).join('');
-  $('dist').textContent=r.length?(me?'Straight-line distance from you.':'Distance from downtown San Antonio. Tap Find me to use your location.'):'No saved spots for this shot nearby. Tap the map and choose "Plan a shot from here".';
+  $('dist').textContent=r.length?(me?'Straight-line distance from you.':'Distance from downtown San Antonio. Tap the location button on the map to use yours.'):'No saved spots for this shot nearby. Tap the map and choose "Plan a shot from here".';
 }
 function status(){const c=map.getCenter(),b=blocks.get(bk(c.lat,c.lng)),st=map.getZoom()<8?['wait','Zoom in to load airspace.']:b?.state==='ok'?['go','FAA airspace: live, checked '+new Date(b.data.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})]:b?.state==='error'?['no',known(c.lat,c.lng)?'FAA airspace: saved copy from Dec 30, 2026. The FAA service is busy, trying again soon.':"FAA airspace: not loaded. The FAA service is busy, so don't rely on this area."]:['wait',known(c.lat,c.lng)?'FAA airspace: saved copy from Dec 30, 2026. Getting live data…':'FAA airspace: loading…'];
   const n=tfr?tfr.filter(t=>t.p[0].some(p=>mi(c.lat,c.lng,p[0],p[1])<30)||inPoly(c.lat,c.lng,t.p)):[],T=tfrErr&&!n.length?['no',"Temporary restrictions: couldn't check"+(tfr?', last list is from '+new Date(tfr.at).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):'')+'. Use the FAA list.']:!tfr?['wait','Temporary restrictions: loading…']:n.length?['no','Temporary restrictions nearby: '+[...new Set(n.map(t=>t.n))].join('; ')]:['go','Temporary restrictions: none mapped within 30 miles, as of '+new Date(tfr.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+'.'];
   $('src').innerHTML=`<span class="${st[0]}">${esc(st[1])}</span><span class="${T[0]}">${esc(T[1])} <a href="https://tfr.faa.gov/">FAA list</a></span>`}
 // ---------- GPS and compass ----------
-let watch,first=true;function gps(){if(!navigator.geolocation){$('gps').textContent="This browser can't share location";return}
-  $('gps').textContent='Finding you…';first=true;if(watch!=null)navigator.geolocation.clearWatch(watch);
-  watch=navigator.geolocation.watchPosition(p=>{const was=me;me=[p.coords.latitude,p.coords.longitude];$('gps').textContent='Find me';if(first){first=false;store.set('gps',true);choose({n:'My location',a:me[0],o:me[1],own:"Get the landowner's okay before launching."},false)}else if(!was||mi(...was,...me)>.03)draw()},e=>{$('gps').textContent='Find me';if(first){first=false;$('gps').textContent=e.code===1?'Location is off':'Try again'}},{enableHighAccuracy:true,maximumAge:15e3,timeout:2e4})}
+let mst;function say(t,ms){clearTimeout(mst);$('msg').textContent=t||'';$('msg').hidden=!t;if(ms)mst=setTimeout(()=>say(''),ms)}
+const done=ok=>{$('gps').classList.remove('busy');$('gps').classList.toggle('on',ok);say('')};
+let watch,first=true;function gps(){if(!navigator.geolocation){say("This browser can't share your location.",6000);return}
+  $('gps').classList.add('busy');say('Finding you…');first=true;if(watch!=null)navigator.geolocation.clearWatch(watch);
+  watch=navigator.geolocation.watchPosition(p=>{const was=me;me=[p.coords.latitude,p.coords.longitude];if(first){done(true);first=false;store.set('gps',true);choose({n:'My location',a:me[0],o:me[1],own:"Get the landowner's okay before launching."},false)}else if(!was||mi(...was,...me)>.03)draw()},e=>{if(first){first=false;done(false);say(e.code===1?'Location is off for this site. Allow it in your phone settings, then try again.':"Couldn't find you. Tap the location button to try again.",8000)}},{enableHighAccuracy:true,maximumAge:15e3,timeout:2e4})}
 $('gps').onclick=gps;
 let target=null;const onTurn=e=>{const h=e.webkitCompassHeading??(e.absolute&&e.alpha!=null?360-e.alpha:null);if(h==null||target==null||!$('turn'))return;const d=((target-h+540)%360)-180;$('turn').textContent=Math.abs(d)<4?"You're facing it.":`Turn ${d>0?'right':'left'} ${Math.abs(Math.round(d))}°`};
 function stopTurn(){target=null;removeEventListener('deviceorientation',onTurn);removeEventListener('deviceorientationabsolute',onTurn)}
@@ -231,7 +236,7 @@ function fit(){const r=ranked().filter(s=>view==='beach'||mi(...origin(),s.a,s.o
 // Loads airspace for listed spots outside the map view too, so the list can rate them.
 function spotBlocks(){const ks=[...new Set(ranked().map(s=>bk(s.a,s.o)))].filter(k=>!blocks.has(k)||blocks.get(k).state==='error');if(ks.length)queue(ks.concat(q.filter(k=>!ks.includes(k))))}
 // ---------- controls ----------
-$('x').onclick=()=>sheet(false);addEventListener('keydown',e=>{if(e.key==='Escape')sheet(false)});
+$('x').onclick=()=>sheet(false);addEventListener('keydown',e=>{if(e.key==='Escape'){sheet(false);pop()}});
 $('views').onclick=e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.v;store.set('view',view);const r=ranked();if(r.length&&place.n!=='Your chosen point'&&place.n!=='My location'&&!r.includes(place)){place=r[0];loadWx()}else{snap();draw()}sheet(false);fit();spotBlocks()};
 $('t').oninput=e=>{ix=+e.target.value;draw()};
 $('days').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=dayKey(wx.h[b.dataset.i].t),v=events(kind()).find(x=>dayKey(x)===k),i=wx.h.findIndex(x=>x.t<=v&&v<x.t+HR);ix=i>=0?i:+b.dataset.i;draw()};
