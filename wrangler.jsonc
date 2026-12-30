@@ -1,0 +1,7 @@
+{
+  // Cloudflare Workers: serves this folder and answers /api/tfr.
+  "name": "drone-map",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-10-01",
+  "assets": { "directory": ".", "binding": "ASSETS", "run_worker_first": ["/api/*"] }
+}

@@ -10,6 +10,7 @@ A live preflight and photo-planning map for recreational drone flying. It shows 
 - `spots.js`: hand-picked photo spots. Edit this to add places.
 - `data/san-antonio.json`: a saved copy of San Antonio airspace from Dec 30, 2026, used only when the FAA service is busy, and labeled as saved in the app.
 - `.github/workflows/tfr.yml`: saves the FAA's temporary flight restrictions to the `data` branch every 30 minutes, because the FAA site blocks direct reads. The app says it couldn't check when that copy is over 3 hours old.
+- `wrangler.jsonc`, `worker/index.js`: Cloudflare Workers hosting. The worker fetches FAA temporary flight restrictions live at `/api/tfr`.
 - `sw.js`: lets the app open without a signal.
 
 ## Data

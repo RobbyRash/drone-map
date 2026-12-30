@@ -108,8 +108,9 @@ let rl=[],rt;function radar(on){clearInterval(rt);rl.forEach(l=>l.remove());rl=[
   const ago=[50,40,30,20,10,0];rl=ago.map(m=>L.tileLayer(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913${m?'-m'+m+'m':''}/{z}/{x}/{y}.png?${Math.floor(Date.now()/3e5)}`,{opacity:0,maxZoom:16,maxNativeZoom:10,zIndex:5}).addTo(map));
   let i=5;const show=()=>{rl.forEach((l,j)=>l.setOpacity(j===i?.65:0));$('rad').textContent=ago[i]?'Radar, '+ago[i]+' min ago':'Radar, latest';i=(i+1)%6};show();rt=setInterval(show,900)}
 // ---------- temporary flight restrictions ----------
-// The FAA site blocks direct reads from web pages, so a GitHub job saves the list every 30 minutes (see .github/workflows/tfr.yml).
-async function loadTfr(){try{const r=await fetch('https://raw.githubusercontent.com/RobbyRash/drone-map/data/tfr.json?'+Math.floor(Date.now()/3e5));if(!r.ok)throw 0;const j=await r.json();
+// The FAA site blocks direct reads from web pages. Our own /api/tfr on Cloudflare passes the list along; on GitHub Pages a GitHub job saves it.
+const TFRS=(/github\.io$|githack\.com$/.test(location.hostname)?[]:['/api/tfr']).concat('https://raw.githubusercontent.com/RobbyRash/drone-map/data/tfr.json?'+Math.floor(Date.now()/3e5));
+async function loadTfr(){try{let r;for(const u of TFRS){r=await fetch(u).catch(()=>null);if(r?.ok)break}if(!r?.ok)throw 0;const j=await r.json();
   const fix=([x,y])=>Math.abs(x)<=90&&Math.abs(y)>90?[x,y]:[y,x];
   tfr=j.features.filter(f=>f.geometry).flatMap(f=>(f.geometry.type==='MultiPolygon'?f.geometry.coordinates:[f.geometry.coordinates]).map(p=>({n:f.properties.TITLE,k:f.properties.LEGAL,id:String(f.properties.NOTAM_KEY||'').split('-')[0],p:p.map(r=>r.map(fix))})));tfr.at=j.at;tfrErr=!(Date.now()-j.at<3*HR);gTfr.clearLayers();
   tfr.forEach(t=>L.polygon(t.p,{renderer:cv,color:'#e00000',weight:3,dashArray:'6 5',fillColor:'#f00',fillOpacity:.18,interactive:false}).addTo(gTfr))}catch{tfrErr=true}status();draw()}
