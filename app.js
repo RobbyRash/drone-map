@@ -94,8 +94,8 @@ function redraw(){cells.clear();drawn.clear();[gAlt,gSec,gCls,gStd,gFld].forEach
 function relabel(){lbls.clearLayers();if(map.getZoom()<13)return;const b=map.getBounds();for(let r=Math.floor(b.getSouth()*120);r<=b.getNorth()*120;r++)for(let c=Math.floor(b.getWest()*120);c<=b.getEast()*120;c++){const v=cells.get(r+','+c);if(v!==undefined)L.marker([(r+.5)/120,(c+.5)/120],{icon:L.divIcon({className:'cl',html:v+"'"}),interactive:false,keyboard:false,zIndexOffset:-1000}).addTo(lbls)}}
 function loadView(){const b=map.getBounds(),c=map.getCenter();store.set('at',[c.lat,c.lng]);store.set('z',map.getZoom());relabel();if(map.getZoom()<8){spotBlocks();return status()}
   const ks=[];for(let a=Math.floor(b.getSouth());a<=b.getNorth();a++)for(let o=Math.floor(b.getWest());o<=b.getEast();o++)ks.push(a+','+o);
-  ks.sort((x,y)=>{const d=k=>{const[a,o]=k.split(',').map(Number);return Math.hypot(a+.5-c.lat,o+.5-c.lng)};return d(x)-d(y)});queue(ks.slice(0,6));spotBlocks()}
-let q=[],busy=false;async function queue(ks){q=ks;if(busy)return;busy=true;while(q.length)await loadBlock(q.shift());busy=false}
+  ks.sort((x,y)=>{const d=k=>{const[a,o]=k.split(',').map(Number);return Math.hypot(a+.5-c.lat,o+.5-c.lng)};return d(x)-d(y)});queue([...new Set(ks.slice(0,6).concat(ranked().map(s=>bk(s.a,s.o))))])}
+let q=[],busy=false;async function queue(ks){q=ks.filter(k=>{const b=blocks.get(k);return!b||b.state==='error'&&Date.now()-b.at>3e4});if(busy)return;busy=true;while(q.length)await loadBlock(q.shift());busy=false}
 let mt;map.on('moveend',()=>{clearTimeout(mt);mt=setTimeout(loadView,350)});
 map.on('click',e=>{if(!$('pick').hidden){sheet(false);return}const{lat:a,lng:o}=e.latlng,r=air(a,o),k=clsAt(a,o),d=stdAt(a,o),el=document.createElement('div');
   el.innerHTML=`<b class="${r.c==='no'?'bad':''}">${esc(r.s==='400 ft'?'No FAA approval needed':r.s)}</b><p>${esc(r.t)}</p>${k?`<p>${esc(k.n)}, Class ${esc(k.k)}</p>`:''}${d?`<p>Inside the ${esc(d)} ring. Closed around NFL, major league baseball and major college football games.</p>`:''}<p>You still need the landowner's okay to launch.</p>`;
@@ -229,7 +229,7 @@ async function aim(az){if(target!=null){stopTurn();$('turn').textContent='';retu
 // Shows every spot in this view, or the ones within 80 miles in the All view.
 function fit(){const r=ranked().filter(s=>view==='beach'||mi(...origin(),s.a,s.o)<80);if(r.length)map.fitBounds(L.latLngBounds(r.map(s=>[s.a,s.o])),{paddingTopLeft:[40,60],paddingBottomRight:[40,24],maxZoom:12})}
 // Loads airspace for listed spots outside the map view too, so the list can rate them.
-function spotBlocks(){const ks=[...new Set(ranked().map(s=>bk(s.a,s.o)))].filter(k=>!blocks.has(k)&&!q.includes(k));if(ks.length)queue(q.concat(ks))}
+function spotBlocks(){const ks=[...new Set(ranked().map(s=>bk(s.a,s.o)))].filter(k=>!blocks.has(k)||blocks.get(k).state==='error');if(ks.length)queue(ks.concat(q.filter(k=>!ks.includes(k))))}
 // ---------- controls ----------
 $('x').onclick=()=>sheet(false);addEventListener('keydown',e=>{if(e.key==='Escape')sheet(false)});
 $('views').onclick=e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.v;store.set('view',view);const r=ranked();if(r.length&&place.n!=='Your chosen point'&&place.n!=='My location'&&!r.includes(place)){place=r[0];loadWx()}else{snap();draw()}sheet(false);fit();spotBlocks()};
