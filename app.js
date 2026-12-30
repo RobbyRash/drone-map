@@ -12,7 +12,7 @@ const sun=(t,a,o)=>{const d=t/864e5-10957.5,g=(357.529+.98560028*d)*rad,q=280.45
 const inRing=(a,o,p)=>{let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++)if((p[i][0]>a)!==(p[j][0]>a)&&o<(p[j][1]-p[i][1])*(a-p[i][0])/(p[j][0]-p[i][0])+p[i][1])c=!c;return c};
 const inPoly=(a,o,rings)=>rings.reduce((c,r)=>c!==inRing(a,o,r),false); // even-odd, so holes work
 // ---------- state ----------
-let view='set',me=null,place=null,tz=Intl.DateTimeFormat().resolvedOptions().timeZone,wx=null,wxErr='',ix=0,kp=null,tfr=null,tfrErr=false,saved=null,wxToken=0,ltg=null,ltgToken=0,alerts;
+let view=['all','rise','set','city'].includes(store.get('view'))?store.get('view'):'all',me=null,place=null,tz=Intl.DateTimeFormat().resolvedOptions().timeZone,wx=null,wxErr='',ix=0,kp=null,tfr=null,tfrErr=false,saved=null,wxToken=0,ltg=null,ltgToken=0,alerts;
 const fmt=(t,o)=>new Intl.DateTimeFormat('en-US',{timeZone:tz,...o}).format(t),tm=t=>fmt(t,{hour:'numeric',minute:'2-digit'}),hh=t=>fmt(t,{hour:'numeric'}),dayKey=t=>fmt(t,{year:'numeric',month:'2-digit',day:'2-digit'});
 // ---------- FAA data, loaded in 1-degree blocks ----------
 const FAA='https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services/';
@@ -97,7 +97,7 @@ function loadView(){const b=map.getBounds(),c=map.getCenter();store.set('at',[c.
   ks.sort((x,y)=>{const d=k=>{const[a,o]=k.split(',').map(Number);return Math.hypot(a+.5-c.lat,o+.5-c.lng)};return d(x)-d(y)});queue(ks.slice(0,6))}
 let q=[],busy=false;async function queue(ks){q=ks;if(busy)return;busy=true;while(q.length)await loadBlock(q.shift());busy=false}
 let mt;map.on('moveend',()=>{clearTimeout(mt);mt=setTimeout(loadView,350)});
-map.on('click',e=>{const{lat:a,lng:o}=e.latlng,r=air(a,o),k=clsAt(a,o),d=stdAt(a,o),el=document.createElement('div');
+map.on('click',e=>{if(!$('pick').hidden){sheet(false);return}const{lat:a,lng:o}=e.latlng,r=air(a,o),k=clsAt(a,o),d=stdAt(a,o),el=document.createElement('div');
   el.innerHTML=`<b class="${r.c==='no'?'bad':''}">${esc(r.s==='400 ft'?'No FAA approval needed':r.s)}</b><p>${esc(r.t)}</p>${k?`<p>${esc(k.n)}, Class ${esc(k.k)}</p>`:''}${d?`<p>Inside the ${esc(d)} ring. Closed around NFL, major league baseball and major college football games.</p>`:''}<p>You still need the landowner's okay to launch.</p>`;
   const b=document.createElement('button');b.textContent='Plan a shot from here';b.onclick=()=>{map.closePopup();choose({n:'Your chosen point',a,o,own:'Find out who owns the land and ask before launching.'})};el.append(b);
   L.popup({maxWidth:270}).setLatLng(e.latlng).setContent(el).openOn(map)});
@@ -143,7 +143,7 @@ const kpAt=t=>{const x=kp?.filter(k=>k[0]<=t&&t<k[0]+3*HR).pop();return x?x[1]:n
 // Each factor: name, value, status (go, wait, no, ask = couldn't check, '' = information only), and the reason used in the summary.
 const lv=(v,w,n)=>v==null?'ask':n(v)?'no':w(v)?'wait':'go';
 function factors(x){const out=[],add=(n,v,s,why)=>out.push({n,v,s,why}),k=kpAt(x.t),a=air(place.a,place.o),h=sun(Math.max(x.t,x.t===wx.h[0].t?Date.now():0)+(x.t===wx.h[0].t?0:18e5),place.a,place.o).h,soon=x.t<Date.now()+HR,u=(v,t)=>v==null?'No data':v+t;
-  add('Airspace',a.s==='400 ft'?'Clear to 400 ft':a.s,a.c==='no'?'no':a.s==='Not checked'?'ask':a.s.startsWith('Approval')?'ok':'go','airspace');
+  add('Airspace',a.s==='400 ft'?'Clear to 400 ft':a.s,a.c==='no'?'no':a.s==='Not checked'?'ask':a.s.startsWith('Approval')?'ok':'go',tfrAt(place.a,place.o)?'':'airspace');
   add('Temporary limits',tfrAt(place.a,place.o)?'Here':!tfr||tfrErr?"Couldn't check":'None here',tfrAt(place.a,place.o)?'no':!tfr||tfrErr?'ask':'go','a temporary flight restriction');
   if(soon){const l=ltg;add('Lightning now',!l?'Checking…':l.err?"Couldn't check":l.mi===Infinity?'None in 30 mi':l.mi<5?'Within 5 mi':Math.round(l.mi)+' mi away',!l||l.err?'ask':l.mi<=10?'no':l.mi<=25?'wait':'go','lightning '+(l&&l.mi<5?'within 5 miles':l&&l.mi<99?Math.round(l.mi)+' miles away':''))}
   const th=x.th,ts=x.ts;add('Thunderstorms',th!=null?th+'% chance':ts==null?'No data':['None forecast','Slight chance','Forecast'][ts],th==null&&ts==null?'ask':th>=30||ts===2?'no':th>=10||ts===1?'wait':'go','thunderstorms in the forecast');
@@ -165,21 +165,30 @@ function verdict(f){const pick=s=>f.filter(z=>z.s===s),why=z=>z.map(y=>y.why).fi
   return pick('ok').length?['go','Go with approval','Conditions look fine. Get LAANC approval first.']:['go','Go','']}
 // ---------- sunrise and sunset ----------
 function events(kind){const out=[],a=place.a,o=place.o,s=Math.floor(Date.now()/HR)*HR-24*HR;let p=sun(s,a,o).h+.833;for(let t=s+HR;t<s+200*HR;t+=HR){const h=sun(t,a,o).h+.833;if(kind==='rise'?p<0&&h>=0:p>=0&&h<0){let lo=t-HR,hi=t;for(let i=0;i<22;i++){const m=(lo+hi)/2;(sun(m,a,o).h<-.833)===(kind==='rise')?lo=m:hi=m}out.push(lo)}p=h}return out}
-const kind=()=>view==='rise'?'rise':'set';
+const kind=()=>place&&vt(place)==='rise'?'rise':'set';
 const evOn=t=>events(kind()).find(e=>dayKey(e)===dayKey(t));
 function snap(){if(!wx)return;const e=events(kind()).find(x=>x>=Date.now());const i=wx.h.findIndex(x=>x.t<=e&&e<x.t+HR);ix=Math.max(0,i)}
+// ---------- shot types ----------
+const TYPES={rise:['Sunrise','<path d="M3 19h18M6 16a6 6 0 0 1 12 0M12 2v6M9 5l3-3 3 3M3 12l2 1M21 12l-2 1"/>'],set:['Sunset','<path d="M3 19h18M6 16a6 6 0 0 1 12 0M12 2v6M9 5.200l3 3 3-3M3 12l2 1M21 12l-2 1"/>'],city:['Cityscape','<path d="M3 21h18M5 21V10h5v11M10 21V4h5v17M15 21v-8h4v8M12.500 8v.1M12.500 12v.1M7.500 14v.1"/>']};
+const icon=t=>`<svg class="ti" viewBox="0 0 24 24" aria-hidden="true">${TYPES[t][1]}</svg>`;
+const best=s=>s.rise>=s.set&&s.rise>=s.city?'rise':s.set>=s.city?'set':'city';
+// The shot type a spot stands for in the current view. Points you pick yourself default to sunset.
+const vt=s=>s.rise==null?(view==='rise'||view==='set'?view:view==='city'&&mi(s.a,s.o,...TOWER)<25?'city':'set'):view==='all'?best(s):view;
 // ---------- drawing ----------
-const origin=()=>me||[29.4246,-98.4951],near=()=>SPOTS.filter(s=>mi(...origin(),s.a,s.o)<80);
-const score=s=>(air(s.a,s.o).c==='no'?-100:0)+s[view]-(ceil(s.a,s.o)>=0?(ceil(s.a,s.o)<300?12:4):0)-mi(...origin(),s.a,s.o)*.4;
+const origin=()=>me||[29.4246,-98.4951],near=()=>SPOTS.filter(s=>mi(...origin(),s.a,s.o)<80&&(view==='all'||s[view]>=60));
+const score=s=>(air(s.a,s.o).c==='no'?-100:0)+s[vt(s)]-(ceil(s.a,s.o)>=0?(ceil(s.a,s.o)<300?12:4):0)-mi(...origin(),s.a,s.o)*.4;
 const ranked=()=>near().sort((x,y)=>score(y)-score(x));
 const pins=L.layerGroup().addTo(map),rays=L.layerGroup().addTo(map);let mm;
 NOLAUNCH.forEach(b=>L.marker([b[1],b[2]],{icon:ic('ban','',22),alt:'No launch: '+b[0]}).bindPopup("<b>Don't launch here</b><p>"+esc(b[0])+'</p>').addTo(map));
-function choose(p,move=true){place=p;stopTurn();if(move)map.setView([p.a,p.o],Math.max(map.getZoom(),11));loadWx(wx?.h[ix]?.t)}
+function sheet(on){$('pick').hidden=!on;if(on)$('pick').scrollTop=0}
+// Keeps the chosen pin in the part of the map above the details panel.
+function frame(p){const z=Math.max(map.getZoom(),11),h=map.getContainer().getBoundingClientRect(),top=innerHeight-$('pick').offsetHeight-60,want=$('pick').hidden?h.height/2:Math.max(70,Math.min(h.height/2,(top-Math.max(0,h.top))*.6+Math.max(0,-h.top)));map.setView(map.unproject(map.project([p.a,p.o],z).add([0,h.height/2-want]),z),z)}
+function choose(p,open=true){place=p;stopTurn();draw();sheet(open);if(open&&scrollY>0)scrollTo({top:0});frame(p);loadWx(wx?.h[ix]?.t)}
 function draw(){if(!place)return;const r=ranked(),x=wx?.h[ix];
   document.querySelectorAll('#views button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===view));
-  pins.clearLayers();r.forEach((s,i)=>L.marker([s.a,s.o],{icon:ic('pin'+(s===place?' on':''),`<b>${i+1}</b>`,s===place?40:32),alt:s.n,zIndexOffset:s===place?1000:0}).on('click',()=>choose(s,false)).addTo(pins));
-  if(!r.includes(place)&&place.n!=='My location')L.marker([place.a,place.o],{icon:ic('pin on','<b>•</b>',40),alt:place.n}).addTo(pins);
-  if(me){mm?mm.setLatLng(me):mm=L.marker(me,{icon:ic('me','',20),alt:'You',zIndexOffset:500}).addTo(map)}
+  pins.clearLayers();r.forEach(s=>{const t=vt(s),on=s===place;L.marker([s.a,s.o],{icon:ic('pin '+t+(on?' on':'')+(air(s.a,s.o).c==='no'?' nf':''),icon(t),on?46:36),alt:TYPES[t][0]+': '+s.n,title:s.n,zIndexOffset:on?1000:0}).on('click',()=>choose(s)).addTo(pins)});
+  if(!r.includes(place)&&place.n!=='My location')L.marker([place.a,place.o],{icon:ic('pin on '+vt(place),icon(vt(place)),46),alt:place.n}).on('click',()=>sheet(true)).addTo(pins);
+  if(me){mm?mm.setLatLng(me):mm=L.marker(me,{icon:ic('me','',20),alt:'You',zIndexOffset:500}).on('click',()=>choose({n:'My location',a:me[0],o:me[1],own:"Get the landowner's okay before launching."})).addTo(map)}
   const t=x?x.t:Date.now(),ev=evOn(t),a=air(place.a,place.o);
   if(x){const F=factors(x),[c,s,y]=verdict(F);$('when').textContent=fmt(t,{weekday:'short',month:'short',day:'numeric'})+', '+hh(t);$('verdict').textContent=s;$('verdict').className=c;$('why').textContent=y;
     $('t').max=wx.h.length-1;$('t').value=ix;$('t').setAttribute('aria-valuetext',$('when').textContent);
@@ -194,10 +203,13 @@ function draw(){if(!place)return;const r=ranked(),x=wx?.h[ix];
   const nm=kind()==='rise'?'Sunrise':'Sunset',dt=mi(place.a,place.o,...TOWER),city=dt<25&&(place.city??50)>20,az=ev?sun(ev,place.a,place.o).az:null,tb=brg(place.a,place.o,...TOWER);
   if(ev)ray(az,3.5,'#e2481f',nm);if(city&&dt>.5)ray(tb,Math.min(dt,5),'#0f3a47','Downtown','2 8');
   const d=stdAt(place.a,place.o);
-  $('card').innerHTML=`<h2>${esc(place.n)}</h2>${place.tip?`<p>${esc(place.tip[view])}</p>`:''}<div class="st">${ev?`<p><b>${nm}</b><span>${fmt(ev,{weekday:'short'})} at ${tm(ev)}, bearing ${Math.round(az)}° (${card(az)}). Best light about ${kind()==='rise'?tm(ev)+' to '+tm(ev+4e6):tm(ev-4e6)+' to '+tm(ev)}.</span></p>`:''}${city?`<p><b>Downtown</b><span>Bearing ${Math.round(tb)}° (${card(tb)}), ${dt.toFixed(1)} miles away</span></p>`:''}<p><b>Airspace</b><span class="${a.c}">${esc(a.t)}${d?' Also closed around big games at '+esc(d)+'.':''}</span></p><p><b>Permission</b><span>${esc(place.own||'Get the landowner\'s okay before launching.')}</span></p></div><div class="act">${ev?`<button class="m" id="aim">Point me at the ${nm.toLowerCase()}</button>`:''}<a href="https://maps.apple.com/?daddr=${place.a},${place.o}">Directions</a></div><p id="turn" aria-live="off"></p>`;
-  if(ev)$('aim').onclick=()=>aim(az);
-  $('lh').textContent={rise:'Best for sunrise',set:'Best for sunset',city:'Best for cityscapes'}[view];
-  $('list').innerHTML=r.map((s,i)=>{const v=air(s.a,s.o);return`<li><button data-s="${SPOTS.indexOf(s)}"><b>${i+1}</b><span>${esc(s.n)}<small>${mi(...origin(),s.a,s.o).toFixed(1)} miles</small></span><em class="${v.c}">${v.s}</em></button></li>`}).join('');
+  const ty=vt(place),V=x?verdict(factors(x)):null,lens=ty==='city'?'70mm lens, toward downtown':'24mm lens, toward the '+nm.toLowerCase();
+  $('card').innerHTML=`<div class="shot">${shotSvg(place,ty,az,x?.s)}</div><p class="cap">Sketch of the likely shot, not a photo. ${lens}.</p><div class="tag ${ty}">${icon(ty)}${TYPES[ty][0]}</div><h2>${esc(place.n)}</h2>${place.tip?`<p>${esc(place.tip[ty])}</p>`:''}
+  <div class="act"><a class="m" href="https://maps.apple.com/?daddr=${place.a},${place.o}&dirflg=d">Directions${me?', '+mi(...me,place.a,place.o).toFixed(1)+' mi':''}</a>${ty==='city'||ev?`<button id="aim">${ty==='city'?'Point me downtown':'Point me at the '+nm.toLowerCase()}</button>`:''}</div><p id="turn"></p>
+  <div class="st">${V?`<p><b>${fmt(t,{weekday:'short'})} ${hh(t)}</b><span><strong class="${V[0]}">${V[1]}.</strong> ${esc(V[2])}</span></p>`:''}${ev?`<p><b>${nm}</b><span>${fmt(ev,{weekday:'short'})} at ${tm(ev)}, bearing ${Math.round(az)}° (${card(az)}). Best light about ${kind()==='rise'?tm(ev)+' to '+tm(ev+4e6):tm(ev-4e6)+' to '+tm(ev)}.</span></p>`:''}${city?`<p><b>Downtown</b><span>Bearing ${Math.round(tb)}° (${card(tb)}), ${dt.toFixed(1)} miles away</span></p>`:''}<p><b>Airspace</b><span class="${a.c}">${esc(a.t)}${d?' Also closed around big games at '+esc(d)+'.':''}</span></p><p><b>Permission</b><span>${esc(place.own||"Get the landowner's okay before launching.")}</span></p></div>`;
+  if($('aim'))$('aim').onclick=()=>aim(ty==='city'?tb:az);
+  $('lh').textContent={all:'Best photo spots',rise:'Best for sunrise',set:'Best for sunset',city:'Best for cityscapes'}[view];
+  $('list').innerHTML=r.map(s=>{const v=air(s.a,s.o);return`<li><button data-s="${SPOTS.indexOf(s)}"><i class="dot ${vt(s)}">${icon(vt(s))}</i><span>${esc(s.n)}<small>${TYPES[vt(s)][0]}, ${mi(...origin(),s.a,s.o).toFixed(1)} miles</small></span><em class="${v.c}">${v.s}</em></button></li>`}).join('');
   $('dist').textContent=r.length?(me?'Straight-line distance from you.':'Distance from downtown San Antonio. Tap Find me to use your location.'):'No saved photo spots within 80 miles. Tap the map and choose "Plan a shot from here".';
 }
 function status(){const c=map.getCenter(),b=blocks.get(bk(c.lat,c.lng)),st=map.getZoom()<9?['wait','Zoom in to load airspace.']:b?.state==='ok'?['go','FAA airspace: live, checked '+new Date(b.data.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})]:b?.state==='error'?['no',known(c.lat,c.lng)?'FAA airspace: saved copy from Dec 30, 2026. The FAA service is busy, trying again soon.':"FAA airspace: not loaded. The FAA service is busy, so don't rely on this area."]:['wait',known(c.lat,c.lng)?'FAA airspace: saved copy from Dec 30, 2026. Getting live data…':'FAA airspace: loading…'];
@@ -206,19 +218,20 @@ function status(){const c=map.getCenter(),b=blocks.get(bk(c.lat,c.lng)),st=map.g
 // ---------- GPS and compass ----------
 let watch,first=true;function gps(){if(!navigator.geolocation){$('gps').textContent="This browser can't share location";return}
   $('gps').textContent='Finding you…';first=true;if(watch!=null)navigator.geolocation.clearWatch(watch);
-  watch=navigator.geolocation.watchPosition(p=>{const was=me;me=[p.coords.latitude,p.coords.longitude];$('gps').textContent='Find me';if(first){first=false;store.set('gps',true);choose({n:'My location',a:me[0],o:me[1],own:"Get the landowner's okay before launching."})}else if(!was||mi(...was,...me)>.03)draw()},e=>{$('gps').textContent='Find me';if(first){first=false;$('gps').textContent=e.code===1?'Location is off':'Try again'}},{enableHighAccuracy:true,maximumAge:15e3,timeout:2e4})}
+  watch=navigator.geolocation.watchPosition(p=>{const was=me;me=[p.coords.latitude,p.coords.longitude];$('gps').textContent='Find me';if(first){first=false;store.set('gps',true);choose({n:'My location',a:me[0],o:me[1],own:"Get the landowner's okay before launching."},false)}else if(!was||mi(...was,...me)>.03)draw()},e=>{$('gps').textContent='Find me';if(first){first=false;$('gps').textContent=e.code===1?'Location is off':'Try again'}},{enableHighAccuracy:true,maximumAge:15e3,timeout:2e4})}
 $('gps').onclick=gps;
 let target=null;const onTurn=e=>{const h=e.webkitCompassHeading??(e.absolute&&e.alpha!=null?360-e.alpha:null);if(h==null||target==null||!$('turn'))return;const d=((target-h+540)%360)-180;$('turn').textContent=Math.abs(d)<4?"You're facing it.":`Turn ${d>0?'right':'left'} ${Math.abs(Math.round(d))}°`};
 function stopTurn(){target=null;removeEventListener('deviceorientation',onTurn);removeEventListener('deviceorientationabsolute',onTurn)}
 async function aim(az){if(target!=null){stopTurn();$('turn').textContent='';return}try{if(window.DeviceOrientationEvent?.requestPermission&&await DeviceOrientationEvent.requestPermission()!=='granted')throw 0}catch{$('turn').textContent='Compass access is off for this page.';return}
   target=az;$('turn').textContent='Hold the phone flat…';addEventListener('ondeviceorientationabsolute'in window?'deviceorientationabsolute':'deviceorientation',onTurn);setTimeout(()=>{if($('turn')?.textContent.startsWith('Hold'))$('turn').textContent='No compass found on this device.'},4000)}
 // ---------- controls ----------
-$('views').onclick=e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.v;const r=ranked();if(r.length&&place.n!=='Your chosen point'&&place.n!=='My location'){const best=r[0];if(best!==place){place=best;map.panTo([best.a,best.o]);loadWx();return}}snap();draw()};
+$('x').onclick=()=>sheet(false);addEventListener('keydown',e=>{if(e.key==='Escape')sheet(false)});
+$('views').onclick=e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.v;store.set('view',view);const r=ranked();if(r.length&&place.n!=='Your chosen point'&&place.n!=='My location'&&!r.includes(place)){sheet(false);place=r[0];loadWx();return}snap();draw()};
 $('t').oninput=e=>{ix=+e.target.value;draw()};
 $('days').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=dayKey(wx.h[b.dataset.i].t),v=events(kind()).find(x=>dayKey(x)===k),i=wx.h.findIndex(x=>x.t<=v&&v<x.t+HR);ix=i>=0?i:+b.dataset.i;draw()};
 $('chart').onclick=e=>{const b=e.target.closest('button');if(b){ix=+b.dataset.i;draw()}};
-$('list').onclick=e=>{const b=e.target.closest('button');if(b){choose(SPOTS[b.dataset.s]);scrollTo({top:0})}};
-document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;['map','check','log'].forEach(p=>$('v-'+p).hidden=p!==b.dataset.p);document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-pressed',x===b));scrollTo(0,0);if(b.dataset.p==='map')map.invalidateSize();if(b.dataset.p==='log'){$('ld').value=new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);if(!$('lp').value&&place&&place.n!=='My location')$('lp').value=place.n}};
+$('list').onclick=e=>{const b=e.target.closest('button');if(b)choose(SPOTS[b.dataset.s])};
+document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;['map','check','log'].forEach(p=>$('v-'+p).hidden=p!==b.dataset.p);sheet(false);document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-pressed',x===b));scrollTo(0,0);if(b.dataset.p==='map')map.invalidateSize();if(b.dataset.p==='log'){$('ld').value=new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);if(!$('lp').value&&place&&place.n!=='My location')$('lp').value=place.n}};
 // ---------- checklist and logbook ----------
 const CK=['Checked airspace in B4UFLY','LAANC approval in hand, if needed','Checked for temporary restrictions','Landowner okay to launch','TRUST certificate and registration on me','Registration number visible on the drone','Remote ID working','Batteries charged: drone, controller, phone','Propellers undamaged and tight','Memory card in, with space','Lens clean, ND filter chosen','Return-to-home height above nearby obstacles','Home point set and GPS locked','People and traffic clear of the area'];
 let ticks=store.get('ticks',[]);const drawCk=()=>{$('ck').innerHTML=CK.map((c,i)=>`<li><label><input type="checkbox" data-i="${i}" ${ticks.includes(c)?'checked':''}><span>${c}</span></label></li>`).join('')};drawCk();

@@ -8,18 +8,17 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="vendor/leaflet.css"><link rel="stylesheet" href="style.css"></head><body>
 <div id="v-map">
-<header><div class="w"><h1>Drone map</h1><div class="seg" id="views"><button data-v="rise">Sunrise</button><button data-v="set">Sunset</button><button data-v="city">Cityscape</button></div></div></header>
+<header><div class="w"><h1>Drone map</h1><div class="seg" id="views"><button data-v="all">All</button><button data-v="rise">Sunrise</button><button data-v="set">Sunset</button><button data-v="city">Cityscape</button></div></div></header>
 <div id="mapbox"><div id="map"></div><button id="gps">Find me</button><div id="rad"></div></div>
 <div class="w"><div class="row" id="lay" role="group" aria-label="Map layers"></div>
 <div id="src" aria-live="polite"></div>
-<p class="note">Tap the map to check any point. Zoom in for the limit in each square.</p>
-<div class="key"><span><i style="background:#b0124f55;border:2px solid #b0124f"></i>Security restriction: no drones</span><span><i style="background:#ff000033;border:2px dashed #e00000"></i>Temporary restriction</span><span><i style="border:2px solid #1f6fb5"></i>Controlled airspace edge</span><span><i style="border:2px dashed #6b2fa0"></i>Stadium, event days</span><span><i style="background:#3b8fd0"></i>Approval, up to 400 ft</span><span><i style="background:#f2c230"></i>200–300 ft</span><span><i style="background:#f08a24"></i>50–150 ft</span><span><i style="background:#cf2e25"></i>0 ft: stay out</span><span><i style="background:linear-gradient(90deg,#fff3b0,#ffa500,#e00000)"></i>Lightning strikes</span></div>
+<p class="note">Tap a pin for the shot, details and directions. Tap anywhere else to check that point. Zoom in for the limit in each square.</p>
+<div class="key"><span><i class="dot rise"></i>Sunrise spot</span><span><i class="dot set"></i>Sunset spot</span><span><i class="dot city"></i>Cityscape spot</span><span><i class="dot nf"></i>Red ring: don't fly here</span><span><i style="background:#b0124f55;border:2px solid #b0124f"></i>Security restriction: no drones</span><span><i style="background:#ff000033;border:2px dashed #e00000"></i>Temporary restriction</span><span><i style="border:2px solid #1f6fb5"></i>Controlled airspace edge</span><span><i style="border:2px dashed #6b2fa0"></i>Stadium, event days</span><span><i style="background:#3b8fd0"></i>Approval, up to 400 ft</span><span><i style="background:#f2c230"></i>200–300 ft</span><span><i style="background:#f08a24"></i>50–150 ft</span><span><i style="background:#cf2e25"></i>0 ft: stay out</span><span><i style="background:linear-gradient(90deg,#fff3b0,#ffa500,#e00000)"></i>Lightning strikes</span></div>
 <div id="now"><div id="when"></div><div id="verdict"></div><div id="why"></div></div>
 <p class="note"><b>If you hear thunder, land and go inside.</b> Wait 30 minutes after the last thunder. The lightning map can run 15 to 30 minutes behind.</p>
 <div class="row" id="days"></div><label for="t" class="note">Slide to change the hour</label><input type="range" id="t" min="0" max="1" step="1" value="0">
 <div class="nums" id="nums"></div><div id="chart" aria-label="Wind and gusts by hour"></div><div class="ax"><span id="a0"></span><span>Grey: wind. Orange: gusts above it.</span><span id="a1"></span></div>
 <p class="note" id="wxn"></p></div>
-<section id="pick"><div class="w" id="card"></div></section>
 <section class="w two"><div><h2 id="lh"></h2><ol id="list"></ol><p class="note" id="dist"></p></div>
 <div><h2>Before you launch</h2><ul>
 <li><b>This map can't approve a flight.</b> Check B4UFLY and request LAANC in an FAA-approved app such as AutoPylot right before takeoff.</li>
@@ -33,5 +32,6 @@
 <div id="v-log" class="w pg" hidden><h2>Logbook</h2><p class="note">Saved on this phone only. Copy it out now and then as a backup.</p>
 <form id="lf"><label>Date<input type="date" id="ld" required></label><label>Place<input id="lp" required maxlength="80"></label><label>Minutes in the air<input type="number" id="lm" inputmode="numeric" min="0" max="600"></label><label>Battery<input id="lb" maxlength="40" placeholder="Battery 1"></label><label>Notes<textarea id="ln" rows="2" maxlength="600"></textarea></label><button class="b">Save flight</button></form>
 <p id="tot"></p><div id="logs"></div><button class="l" id="copy">Copy logbook</button></div>
+<section id="pick" role="dialog" aria-label="Spot details" hidden><button id="x" aria-label="Close details">Close</button><div id="card"></div></section>
 <nav><button data-p="map" aria-pressed="true">Map</button><button data-p="check" aria-pressed="false">Checklist</button><button data-p="log" aria-pressed="false">Logbook</button></nav>
-<script src="vendor/leaflet.js"></script><script src="spots.js"></script><script src="app.js"></script></body></html>
+<script src="vendor/leaflet.js"></script><script src="spots.js"></script><script src="shot.js"></script><script src="app.js"></script></body></html>
