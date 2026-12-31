@@ -1,5 +1,5 @@
 {
-  // Cloudflare Workers: serves this folder and answers /api/tfr.
+  // Cloudflare Workers: serves this folder and answers /api/*. GOOGLE_MAPS_KEY is set as a secret in the Cloudflare dashboard, never here.
   "name": "drone-map",
   "main": "worker/index.js",
   "compatibility_date": "2026-10-01",

@@ -185,9 +185,9 @@ const score=s=>(air(s.a,s.o).c==='no'?-100:0)+(s[vt(s)]||0)-(ceil(s.a,s.o)>=0?(c
 const ranked=()=>near().sort((x,y)=>score(y)-score(x));
 const pins=L.layerGroup().addTo(map),rays=L.layerGroup().addTo(map);let mm;
 NOLAUNCH.forEach(b=>L.marker([b[1],b[2]],{icon:ic('ban','',22),alt:'No launch: '+b[0]}).bindPopup("<b>Don't launch here</b><p>"+esc(b[0])+'</p>').addTo(map));
-function sheet(on){if(on)pop();$('pick').hidden=!on;if(on)$('pick').scrollTop=0}
+function sheet(on){if(on)pop();$('pick').hidden=!on;if(on){$('pick').scrollTop=0;refresh()}}
 // Keeps the chosen pin in the part of the map above the details panel.
-function frame(p){const z=Math.max(map.getZoom(),11),h=map.getContainer().getBoundingClientRect(),top=innerHeight-$('pick').offsetHeight-60,want=$('pick').hidden?h.height/2:Math.max(70,Math.min(h.height/2,(top-Math.max(0,h.top))*.6+Math.max(0,-h.top)));map.setView(map.unproject(map.project([p.a,p.o],z).add([0,h.height/2-want]),z),z)}
+function frame(p){const z=Math.max(map.getZoom(),11),h=map.getContainer().getBoundingClientRect(),top=innerHeight-$('pick').offsetHeight-60,want=$('pick').hidden||$('pick').classList.contains('g')?h.height/2:Math.max(70,Math.min(h.height/2,(top-Math.max(0,h.top))*.6+Math.max(0,-h.top)));map.setView(map.unproject(map.project([p.a,p.o],z).add([0,h.height/2-want]),z),z)}
 function choose(p,open=true){place=p;stopTurn();draw();sheet(open);if(open&&scrollY>0)scrollTo({top:0});frame(p);loadWx(wx?.h[ix]?.t)}
 function draw(){if(!place)return;const r=ranked(),x=wx?.h[ix];
   document.querySelectorAll('#views button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===view));
@@ -209,7 +209,8 @@ function draw(){if(!place)return;const r=ranked(),x=wx?.h[ix];
   if(ev)ray(az,3.5,'#e2481f',nm);if(city&&dt>.5)ray(tb,Math.min(dt,5),'#0f3a47','Downtown','2 8');
   const d=stdAt(place.a,place.o);
   const ty=vt(place),V=x?verdict(factors(x)):null,to=', toward the '+nm.toLowerCase(),lens={city:'70mm lens, toward downtown',mtn:'70mm lens'+to,pano:'180° panorama'+to}[ty]||'24mm lens'+to;
-  $('card').innerHTML=`<div class="shot">${shotSvg(place,ty,az,x?.s)}</div><p class="cap">Sketch of the likely shot, not a photo. ${lens}.</p><div class="tag ${ty}">${icon(ty)}${TYPES[ty][0]}</div><h2>${esc(place.n)}</h2>${place.tip?.[ty]?`<p>${esc(place.tip[ty])}</p>`:''}
+  preview(place,ty,az,x?.s,lens,ev?nm+' '+tm(ev):'');
+  $('card').innerHTML=`<div class="tag ${ty}">${icon(ty)}${TYPES[ty][0]}</div><h2>${esc(place.n)}</h2>${place.tip?.[ty]?`<p>${esc(place.tip[ty])}</p>`:''}
   <div class="act"><a class="m" href="https://maps.apple.com/?daddr=${place.a},${place.o}&dirflg=d">Directions${me?', '+mi(...me,place.a,place.o).toFixed(1)+' mi':''}</a>${ty==='city'||ev?`<button id="aim">${ty==='city'?'Point me downtown':'Point me at the '+nm.toLowerCase()}</button>`:''}</div><p id="turn"></p>
   <div class="st">${V?`<p><b>${fmt(t,{weekday:'short'})} ${hh(t)}</b><span><strong class="${V[0]}">${V[1]}.</strong> ${esc(V[2])}</span></p>`:''}${ev?`<p><b>${nm}</b><span>${fmt(ev,{weekday:'short'})} at ${tm(ev)}, bearing ${Math.round(az)}° (${card(az)}). Best light about ${kind()==='rise'?tm(ev)+' to '+tm(ev+4e6):tm(ev-4e6)+' to '+tm(ev)}.</span></p>`:''}${city?`<p><b>Downtown</b><span>Bearing ${Math.round(tb)}° (${card(tb)}), ${dt.toFixed(1)} miles away</span></p>`:''}<p><b>Airspace</b><span class="${a.c}">${esc(a.t)}${d?' Also closed around big games at '+esc(d)+'.':''}</span></p><p><b>Permission</b><span>${esc(place.own||"Get the landowner's okay before launching.")}</span></p></div>`;
   if($('aim'))$('aim').onclick=()=>aim(ty==='city'?tb:az);
@@ -252,7 +253,7 @@ $('lf').onsubmit=e=>{e.preventDefault();const n=[{d:$('ld').value,p:$('lp').valu
 $('logs').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.textContent!=='Tap again'){b.textContent='Tap again';return}log.splice(+b.dataset.i,1);store.set('log',log);drawLog()};
 $('copy').onclick=async()=>{const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"',t=['Date,Place,Minutes,Battery,Notes',...log.map(l=>[l.d,l.p,l.m,l.b,l.n].map(q).join())].join('\n');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copied'}catch{$('copy').textContent="Couldn't copy"}setTimeout(()=>$('copy').textContent='Copy logbook',2000)};
 // ---------- start ----------
-place=[...SPOTS].sort((x,y)=>score(y)-score(x))[0];status();draw();loadWx();loadKp();loadTfr();
+place=[...SPOTS].sort((x,y)=>score(y)-score(x))[0];status();draw();startGoogle();loadWx();loadKp();loadTfr();
 fetch('data/san-antonio.json').then(r=>r.json()).then(d=>{saved=d;redraw();status();draw()}).catch(()=>{}).finally(loadView);
 if(store.get('gps'))gps();
 let seen=Date.now();document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(Date.now()-seen>10*6e4){seen=Date.now();loadTfr();loadKp();loadWx(wx?.h[ix]?.t)}});
