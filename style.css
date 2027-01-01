@@ -53,3 +53,5 @@ form{display:grid;gap:12px;margin:14px 0 22px}form label{font-size:15px;color:va
 #tabs{display:flex;gap:8px;margin-top:10px}#tabs[hidden],#tabs [hidden]{display:none}#tabs button{flex:1;border:1px solid var(--line);border-radius:22px;background:var(--bg);color:var(--mute)}#tabs [aria-pressed=true]{background:var(--deep);border-color:var(--deep);color:#fff}
 .lk{display:flex;flex-wrap:wrap;gap:0 18px;align-items:center}.lk a:not([hidden]){display:inline-flex;align-items:center;min-height:44px;font-size:16px;font-weight:600;color:var(--ink)}
 #pick.g{top:0;left:0;right:0;width:auto;max-height:none;border-radius:0;padding-top:calc(12px + env(safe-area-inset-top));padding-inline:max(16px,calc(50% - 380px))}
+#find{display:flex;gap:8px;margin-top:10px}#find input{flex:1;background:#fff;color:#10313b;border-color:#fff}#find button{border:0;border-radius:8px;background:#ffffff2b;color:#fff;padding:0 18px}
+#here{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:2;border:0;border-radius:22px;background:var(--deep);color:#fff;padding:0 18px;white-space:nowrap;box-shadow:0 1px 6px #0007}#here[hidden]{display:none}

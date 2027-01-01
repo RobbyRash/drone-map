@@ -8,11 +8,12 @@ const PHOTOS=false;
 const gp={key:'',err:'',tab:'3d',cur:null,el:null,ready:false,busy:null,at:'',n:0,photos:new Map(),elev:new Map()};
 const limitFt=(a,o)=>air(a,o).c==='no'?6:Math.min(400,ceil(a,o)>0?ceil(a,o):400);
 function shotCam(p,ty,az){
-  const at=p.cam?.[ty]||p.cam?.all||{},city=ty==='city',tele=city||ty==='mtn',a=at.a??p.a,o=at.o??p.o,b=at.b??(city?brg(a,o,...TOWER):ty==='beach'?az-22:az);
+  const at=p.cam?.[ty]||p.cam?.all||{},city=ty==='city',tele=city||ty==='mtn',a=at.a??p.a,o=at.o??p.o,tw=town(a,o),b=at.b??(city&&tw?brg(a,o,tw.a,tw.o):ty==='beach'&&az>180?az:ty==='beach'?az-22:az??0);
   // fov is top to bottom for a 16:9 frame: 24mm is 45.7 degrees, 70mm is 16.4.
+  if(at.look){const ft=Math.min(220,limitFt(p.a,p.o));return{a,o,look:1,t:at.t,b:(b+360)%360,ft,tilt:68,fov:45.7}}
   return{a,o,m:at.m??p.m,t:at.t,b:(b+360)%360,ft:Math.min(at.ft??HIGH[ty],limitFt(p.a,p.o)),tilt:90-(at.d??DOWN[ty]),fov:ty==='pano'?55:tele?16.4:45.7}}
 // The point 1 km ahead that the camera looks at. Heights are metres above sea level.
-function lookAt(c,ground){const D=1000,t=c.tilt*rad,[a,o]=dest(c.a,c.o,c.b,D*Math.sin(t)/1609.34);return{lat:a,lng:o,altitude:ground+c.ft*FT-D*Math.cos(t),range:D}}
+function lookAt(c,ground){if(c.look)return{lat:c.a,lng:c.o,altitude:ground+3,range:Math.max(30,c.ft*FT/Math.cos(c.tilt*rad))};const D=1000,t=c.tilt*rad,[a,o]=dest(c.a,c.o,c.b,D*Math.sin(t)/1609.34);return{lat:a,lng:o,altitude:ground+c.ft*FT-D*Math.cos(t),range:D}}
 const earthUrl=(c,g)=>{const l=lookAt(c,g);return`https://earth.google.com/web/@${l.lat.toFixed(6)},${l.lng.toFixed(6)},${l.altitude.toFixed(1)}a,${l.range}d,${c.fov}y,${c.b.toFixed(1)}h,${c.tilt}t,0r`};
 const heightAt=c=>c.m!=null?Promise.resolve(c.m):ground(c.a,c.o);
 function ground(a,o){const k=a.toFixed(4)+','+o.toFixed(4);
