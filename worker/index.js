@@ -10,10 +10,20 @@ async function elevation(url, ctx) {
   const at = `lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`, key = new Request(url.origin + '/api/elev?' + at), hit = await caches.default.match(key);
   if (hit) return hit;
   try {
-    const r = await fetch(`https://epqs.nationalmap.gov/v1/json?x=${lon.toFixed(4)}&y=${lat.toFixed(4)}&units=Meters&wkid=4326`, { signal: AbortSignal.timeout(15000) });
-    if (!r.ok) throw new Error('USGS answered ' + r.status);
-    const v = (await r.json()).value, m = v == null || v === '' ? NaN : +v;
-    if (!(m > -100 && m < 7000)) throw new Error('No height here');
+    const good = m => { if (!(m > -100 && m < 7000)) throw new Error('No height here'); return m; };
+    const usgs = async () => {
+      const r = await fetch(`https://epqs.nationalmap.gov/v1/json?x=${lon.toFixed(4)}&y=${lat.toFixed(4)}&units=Meters&wkid=4326`, { signal: AbortSignal.timeout(4000) });
+      if (!r.ok) throw new Error('USGS answered ' + r.status);
+      const v = (await r.json()).value;
+      return good(v == null || v === '' ? NaN : +v);
+    };
+    // The USGS can be slow. Open-Meteo is a little coarser but quick.
+    const backup = async () => {
+      const r = await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}`, { signal: AbortSignal.timeout(8000) });
+      if (!r.ok) throw new Error('Open-Meteo answered ' + r.status);
+      return good((await r.json()).elevation?.[0] ?? NaN);
+    };
+    const m = await usgs().catch(backup);
     const res = reply({ m }, 200, 'public, max-age=2592000');
     ctx.waitUntil(caches.default.put(key, res.clone()));
     return res;
