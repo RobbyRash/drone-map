@@ -16,7 +16,7 @@ A live preflight and photo-planning map for recreational drone flying. It shows 
 
 ## Google key
 
-Set a Worker secret named `GOOGLE_MAPS_KEY`. In Google Cloud, enable Maps JavaScript API and Places API (New), limit the key to those two and to this site's address, and set daily quotas. Google's terms don't allow its content near a non-Google map, so the details panel covers the USGS map while Google content is on.
+Set `GOOGLE_MAPS_KEY` on the Worker in the Cloudflare dashboard. `keep_vars` in `wrangler.jsonc` keeps it between versions. The free demo key has no visitor photos; with a standard key, set `PHOTOS` to `true` in `google.js`. In Google Cloud, enable Maps JavaScript API and Places API (New), limit the key to those two and to this site's address, and set daily quotas. Google's terms don't allow its content near a non-Google map, so the details panel covers the USGS map while Google content is on.
 
 ## Data
 
