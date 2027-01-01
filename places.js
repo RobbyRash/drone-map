@@ -63,7 +63,7 @@ function mkSpot(n,a,o,k){const t=town(a,o),s={n,a,o,auto:1,fg:FG[k],k,city:0,...
   const c=TIP[k];s.tip={};for(const v of['rise','set','mtn','beach','stream','pano'])s.tip[v]=c;if(t)s.tip.city=`Look toward downtown ${t.n}, about ${Math.max(1,Math.round(mi(a,o,t.a,t.o)))} miles away. Best from sunset into blue hour.`;
   if(k==='falls'||k==='rapids')s.cam={stream:{look:1,t:k==='falls'?'looking at the falls':'looking at the rapids'}};return s}
 const gn=(l,box,where,num=2000)=>fetch(GNIS+l+'/query?'+new URLSearchParams({geometry:box.join(),geometryType:'esriGeometryEnvelope',inSR:4326,outSR:4326,f:'json',where,outFields:'gaz_name,gaz_featureclass',resultRecordCount:num}),{signal:AbortSignal.timeout(25000)}).then(r=>r.json()).then(j=>{if(j.error)throw new Error(j.error.message);return j.features.map(f=>{const g=f.geometry,p=g.points?g.points[0]:[g.x,g.y];return{n:f.attributes.gaz_name,k:KIND[f.attributes.gaz_featureclass],a:p[1],o:p[0]}})});
-const BAD=/golf|cemeter|school|landfill|sewage|waste|tailing|ditch|parkway|median|easement|detention|stock|unknown|\bno\.? \d|number \d|\bdam [a-z]?\d/i;
+const BAD=/golf|\bzoo\b|museum|\bpools?\b|sports|facility|complex|stadium|airport|prison|library|hospital|treatment|cemeter|school|landfill|sewage|waste|tailing|ditch|parkway|median|easement|detention|stock|unknown|\bno\.? \d|number \d|\bdam [a-z]?\d/i;
 async function findSpots(h){
   const dy=.55,dx=dy/Math.cos(h.a*rad),box=(r)=>[h.o-dx*r,h.a-dy*r,h.o+dx*r,h.a+dy*r],t=town(h.a,h.o);
   const parks=(b,ac,num)=>pad({geometry:b.join(),geometryType:'esriGeometryEnvelope',where:`Pub_Access='OA' AND FeatClass='Fee' AND GIS_Acres>=${ac} AND (Mang_Type IN ('LOC','DIST') OR Mang_Name='SPR')`,outFields:PF,returnGeometry:'false',returnCentroid:'true',orderByFields:'GIS_Acres DESC',resultRecordCount:num}).then(f=>f.filter(x=>x.centroid&&x.attributes.Unit_Nm).map(x=>({n:x.attributes.Unit_Nm,k:'park',a:x.centroid.y,o:x.centroid.x,rec:x.attributes})));
@@ -86,9 +86,9 @@ async function findSpots(h){
 async function setHub(a,o,n,{mine=false,stay=false}={}){
   const tk=++hubToken;hub={a,o,n,mine};store.set('hub',hub);AUTO=[];findErr='';$('here').hidden=true;
   if(abroad(a,o)){finding=false;findErr='abroad';if(!stay)map.setView([a,o],10);draw();return}
-  const key='spots1:'+a.toFixed(1)+','+o.toFixed(1),c=store.get(key);finding=true;
+  const key='spots2:'+a.toFixed(1)+','+o.toFixed(1),c=store.get(key);finding=true;
   if(!stay){map.setView([a,o],10);place={n:mine?'My location':n,a,o};askLand(place);stopTurn();sheet(false);loadWx()}else draw();
-  try{const r=c&&Date.now()-c.at<30*24*HR?c.r:await findSpots(hub);if(tk!==hubToken)return;AUTO=r;if(!(c&&c.r===r)&&r.length){Object.keys(localStorage).filter(x=>x.startsWith('spots1:')).slice(0,-6).forEach(x=>localStorage.removeItem(x));store.set(key,{at:Date.now(),r})}}
+  try{const r=c&&Date.now()-c.at<30*24*HR?c.r:await findSpots(hub);if(tk!==hubToken)return;AUTO=r;if(!(c&&c.r===r)&&r.length){Object.keys(localStorage).filter(x=>x.startsWith('spots2:')).slice(0,-6).forEach(x=>localStorage.removeItem(x));store.set(key,{at:Date.now(),r})}}
   catch{if(tk!==hubToken)return;findErr='down'}
   finding=false;draw();if(!stay&&ranked().length){fit()}spotBlocks()}
 async function search(q){
